@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#15352d">
+    <meta name="description"
+        content="Report civic issues, follow verified progress, and review public service performance.">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/civictrack.svg" type="image/svg+xml">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta name="support-email" content="">
+    <title>CivicTrack · Civic Issue Platform</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+</head>
+
+<body>
+    <dialog id="contentReviewDialog" class="content-review-dialog">
+        <div id="contentReviewResult" class="content-review-result" role="status" aria-live="polite">
+            <h3 id="contentReviewTitle"></h3>
+            <p id="contentReviewMessage"></p>
+            <button type="button" class="btn rust" id="contentReviewClose">Continue</button>
+        </div>
+    </dialog>
+    <dialog id="welcomeSetup" class="welcome-setup" aria-labelledby="welcomeTitle">
+        <form method="dialog" id="welcomeLanguageForm">
+            <h2 id="welcomeTitle">Welcome to CivicTrack</h2>
+            <p>Choose your language to get started.</p>
+            <label for="welcomeLanguage">Language</label>
+            <select id="welcomeLanguage">
+                <option value="en">English</option>
+                <option value="hi">हिंदी</option>
+                <option value="pa">ਪੰਜਾਬੀ</option>
+            </select>
+            <button class="btn rust" id="welcomeContinue" value="continue">Continue</button>
+        </form>
+    </dialog>
+    <dialog id="locationSetup" class="welcome-setup" aria-labelledby="locationSetupTitle">
+        <div class="welcome-location-content">
+            <h2 id="locationSetupTitle">Use your location?</h2>
+            <p>Location helps center nearby civic reports and can be used when you submit a report. Your browser will
+                ask for permission. You can skip this and use the site without location.</p>
+            <button class="btn rust" id="allowWelcomeLocation" type="button">Allow location</button>
+            <button class="btn line" id="skipWelcomeLocation" type="button">Skip</button>
+            <p id="welcomeLocationStatus" class="mut" role="status" aria-live="polite"></p>
+        </div>
+    </dialog>
+    <dialog id="escalationShareDialog" class="escalation-share-dialog" aria-labelledby="shareDialogTitle">
+        <div class="escalation-share-shell">
+            <div class="escalation-share-heading">
+                <div>
+                    <p class="eyebrow" data-share-kicker>PUBLIC ISSUE UPDATE</p>
+                    <h2 id="shareDialogTitle">Share an unresolved issue</h2>
+                </div>
+                <button class="btn line" type="button" data-share-close aria-label="Close">×</button>
+            </div>
+            <p class="mut" id="shareDialogIntro">Create a short status video, or record/choose an issue clip. Nothing is
+                uploaded to CivicTrack.</p>
+            <div id="shareReportSummary" class="share-report-summary" aria-label="Public ticket summary"></div>
+            <canvas id="shareVideoCanvas" class="share-render-canvas" width="720" height="1280" aria-hidden="true"></canvas>
+            <div class="escalation-share-preview">
+                <video id="shareVideoPreview" controls playsinline hidden></video>
+                <p id="shareVideoPlaceholder" class="mut">Create or choose a video to preview it here.</p>
+            </div>
+            <label class="share-video-picker" for="issueVideoFile">
+                <span>Record or choose your own issue video (optional)</span>
+                <input id="issueVideoFile" type="file" accept="video/*" capture="environment">
+            </label>
+            <p class="mut share-video-privacy">Only share footage you have permission to publish. Check for faces,
+                license plates, phone numbers, and private addresses first.</p>
+            <label class="share-consent"><input id="sharePublicConsent" type="checkbox"><span>I reviewed the content and
+                    understand that posting it publicly means others may copy or reshare it.</span></label>
+            <p id="shareVideoStatus" class="mut" role="status" aria-live="polite"></p>
+            <div class="escalation-share-actions">
+                <button class="btn rust" id="generateIssueVideo" type="button">Create status video</button>
+                <button class="btn line" id="downloadIssueVideo" type="button" hidden>Download video</button>
+                <button class="btn grn" id="shareIssueVideo" type="button" hidden>Share with your phone</button>
+                <button class="btn line" id="copyShareCaption" type="button" hidden>Copy caption</button>
+            </div>
+            <section id="shareDestinations" class="share-destinations" hidden aria-labelledby="shareDestinationsTitle">
+                <h3 id="shareDestinationsTitle">Share video to apps</h3>
+                <div class="share-social-links">
+                    <a class="btn line" id="shareInstagram" href="https://www.instagram.com/" target="_blank"
+                        rel="noopener noreferrer">Instagram · open app</a>
+                    <a class="btn line" id="shareX" target="_blank" rel="noopener noreferrer" hidden>X · share report link</a>
+                    <a class="btn line" id="shareFacebook" target="_blank" rel="noopener noreferrer" hidden>Facebook · share report link</a>
+                </div>
+                <p class="mut share-platform-note">Download the video, then attach it in Instagram, X, or Facebook. X and Facebook links share the public ticket link; Instagram opens the app for you to post the downloaded clip.</p>
+            </section>
+        </div>
+    </dialog>
+    <div id="splash">
+        <div class="lg"><img src="images/websiteLogo.jpeg" alt=""></div>
+        <h1>CivicTrack</h1>
+        <p>Public reports. Accountable follow-through.</p>
+        <div class="ld"><i></i></div>
+    </div>
+    <div id="prog"></div>
+    <header>
+        <div class="brand"><img class="brand-logo" src="images/websiteLogo.jpeg" alt=""><span
+                id="brandT">CivicTrack</span></div>
+        <nav id="nav"></nav>
+        <select id="lang">
+            <option value="en">EN</option>
+            <option value="hi">हिं</option>
+            <option value="pa">ਪੰ</option>
+        </select>
+        <div class="bell" id="bell"><button id="bellB" aria-label="Notifications">🔔<b id="bn">0</b></button>
+            <div id="bellP"></div>
+        </div>
+        <div class="auth-actions" id="authActions"><span id="sessionLabel" class="mut">Not signed in</span><button
+                class="btn line" id="authOpen">Sign in / Register</button><button class="btn line" id="logout"
+                hidden>Sign out</button></div>
+    </header>
+    <main>
+        <!-- HOME -->
+        <section class="view on landing" id="v-home">
+            <section class="landing-hero" aria-labelledby="landing-title">
+                <div class="landing-hero-inner">
+                    <div class="landing-copy">
+                        <p class="landing-eyebrow" data-i="landingKicker">CIVICTRACK · CIVIC ACCOUNTABILITY</p>
+                        <h1 id="landing-title" data-i="landingHeadline">Every street tells a story.</h1>
+                        <p class="landing-lede" data-i="landingLead">Every issue deserves ownership. Every resolution
+                            deserves proof.</p>
+                        <div class="landing-actions"><button class="btn landing-primary" onclick="go('report')"
+                                data-i="landingReport">Report an issue</button><button class="btn landing-secondary"
+                                id="landing-category-action" data-i="landingChooseCategory">Choose a category <span
+                                    aria-hidden="true">↓</span></button></div>
+                        <p class="landing-note" data-i="landingPublicNote">A public view of reports shared with
+                            approximate locations.</p>
+                    </div>
+                    <div class="landing-map-frame" id="heroMapFrame">
+                        <div class="glare-overlay" aria-hidden="true"></div>
+                        <div class="landing-map-depth" id="heroMapDepth">
+                            <div class="landing-map-heading"><span class="map-live-dot" aria-hidden="true"></span><span
+                                    data-i="landingMapLabel">CITY ISSUE MAP</span><span class="landing-map-caption"
+                                    data-i="landingMapCaption">Public reports · approximate locations</span></div>
+                            <div id="homeMap" class="leaflet-map landing-map" role="application"
+                                aria-label="Map of public civic reports with approximate locations" tabindex="0"></div>
+                            <p class="landing-map-status" id="homeMapMessage" role="status" aria-live="polite"
+                                data-i="landingMapLoading">Loading public reports…</p>
+                            <div class="landing-map-detail" id="homeMapDetail" aria-live="polite" hidden></div>
+                        </div>
+                    </div>
+                </div>
+                <a class="landing-scroll" href="#landing-problem" data-i="landingScroll">Scroll to explore <span
+                        aria-hidden="true">↓</span></a>
+            </section>
+            <section class="landing-problem" id="landing-problem" aria-labelledby="problem-title">
+                <div class="problem-background" aria-hidden="true">
+                    <img class="problem-bg-image is-active" src="images/Broken_street_light.jpg" alt=""
+                        fetchpriority="high">
+                    <img class="problem-bg-image" src="images/footpath.jpg" alt="" loading="lazy">
+                    <img class="problem-bg-image" src="images/Garbage_piled.jpg" alt="" loading="lazy">
+                    <img class="problem-bg-image" src="images/Leaking_water.jpg" alt="" loading="lazy">
+                    <img class="problem-bg-image" src="images/Pothole.jpg" alt="" loading="lazy">
+                    <img class="problem-bg-image" src="images/Power_lines.jpg" alt="" loading="lazy">
+                    <img class="problem-bg-image" src="images/Rusted_street.jpg" alt="" loading="lazy">
+                </div>
+                <div class="landing-section-inner problem-layout">
+                    <p class="landing-eyebrow" data-i="landingProblemKicker">THE ACCOUNTABILITY GAP</p>
+                    <h2 id="problem-title" data-i="landingProblemTitle">A complaint is not a resolution.</h2>
+                    <p class="problem-copy" data-i="landingProblemCopy">The difference is ownership, deadlines, and
+                        proof that the work was completed.</p>
+                    <span class="problem-index" aria-hidden="true">01 / 04</span>
+                </div>
+            </section>
+            <!-- SECTION C — MEANINGFUL METRICS (REAL RECORDS. REAL TRANSPARENCY.) -->
+            <section class="landing-metrics" id="landing-metrics" aria-labelledby="metrics-title">
+                <div class="landing-section-inner">
+                    <div class="metrics-head">
+                        <p class="landing-eyebrow" data-i="landingMetricsKicker">PLATFORM INDICATORS</p>
+                        <h2 id="metrics-title" data-i="landingMetricsTitle">Real records. Real transparency.</h2>
+                        <p class="metrics-desc" data-i="landingMetricsCopy">Public metrics computed directly from
+                            recorded civic complaints across all city wards.</p>
+                    </div>
+                    <div class="metrics-grid">
+                        <div class="metric-card">
+                            <span class="metric-accent-bar" aria-hidden="true"></span>
+                            <span class="metric-num" id="metricTotal">—</span>
+                            <span class="metric-label" data-i="metricTotalLabel">Total Mapped Issues</span>
+                            <p class="metric-sub" data-i="metricTotalSub">Geotagged public reports on city map</p>
+                        </div>
+                        <div class="metric-card">
+                            <span class="metric-accent-bar" aria-hidden="true"></span>
+                            <span class="metric-num" id="metricOpen">—</span>
+                            <span class="metric-label" data-i="metricOpenLabel">Open Complaints</span>
+                            <p class="metric-sub" data-i="metricOpenSub">Currently assigned in department queues</p>
+                        </div>
+                        <div class="metric-card">
+                            <span class="metric-accent-bar" aria-hidden="true"></span>
+                            <span class="metric-num" id="metricOverdue">—</span>
+                            <span class="metric-label" data-i="metricOverdueLabel">Overdue Targets</span>
+                            <p class="metric-sub" data-i="metricOverdueSub">SLA deadline passed with escalation noted
+                            </p>
+                        </div>
+                        <div class="metric-card">
+                            <span class="metric-accent-bar" aria-hidden="true"></span>
+                            <span class="metric-num" id="metricClosed">—</span>
+                            <span class="metric-label" data-i="metricClosedLabel">Verified Closures</span>
+                            <p class="metric-sub" data-i="metricClosedSub">Confirmed resolved with citizen sign-off</p>
+                        </div>
+                    </div>
+                    <p class="metrics-status" id="metricStatus" role="status" aria-live="polite"
+                        data-i="landingMetricsStatus">Loading platform indicators from database…</p>
+                </div>
+            </section>
+            <section class="landing-workflow" aria-labelledby="workflow-title">
+                <div class="landing-section-inner">
+                    <p class="landing-eyebrow" data-i="landingWorkflowKicker">FROM REPORT TO REVIEW</p>
+                    <h2 id="workflow-title" data-i="landingWorkflowTitle">Accountability has a sequence.</h2>
+                    <div class="workflow-line" aria-label="Report, assign, escalate, verify">
+                        <article class="workflow-step"><span class="workflow-number">01</span>
+                            <h3 data-i="workflowReport">Report</h3>
+                            <p data-i="workflowReportCopy">A citizen submits an issue and receives a ticket ID.</p>
+                        </article>
+                        <article class="workflow-step"><span class="workflow-number">02</span>
+                            <h3 data-i="workflowAssign">Assign</h3>
+                            <p data-i="workflowAssignCopy">The report is routed by category to its responsible
+                                department.</p>
+                        </article>
+                        <article class="workflow-step"><span class="workflow-number">03</span>
+                            <h3 data-i="workflowEscalate">Escalate</h3>
+                            <p data-i="workflowEscalateCopy">Missed deadlines are recorded in the complaint history.</p>
+                        </article>
+                        <article class="workflow-step"><span class="workflow-number">04</span>
+                            <h3 data-i="workflowVerify">Verify</h3>
+                            <p data-i="workflowVerifyCopy">The citizen reviews submitted work and confirms it or reopens
+                                the issue.</p>
+                        </article>
+                    </div>
+                </div>
+            </section>
+            <section class="landing-proof" aria-labelledby="proof-title">
+                <div class="landing-section-inner proof-layout">
+                    <div>
+                        <p class="landing-eyebrow" data-i="landingProofKicker">EVIDENCE. THEN CONFIRMATION.</p>
+                        <h2 id="proof-title" data-i="landingProofTitle">Completion needs a record.</h2>
+                        <p data-i="landingProofCopy">Department officers attach resolution evidence before submitting
+                            completed work for citizen review. Citizens can confirm the resolution or reject it to
+                            reopen the complaint.</p>
+                    </div>
+                    <div class="proof-mark" aria-hidden="true"><span>✓</span><i></i><b data-i="landingProofMark">CITIZEN
+                            REVIEW</b></div>
+                </div>
+            </section>
+            <section class="landing-shortcuts" id="landing-shortcuts" aria-labelledby="shortcuts-title">
+                <div class="landing-section-inner">
+                    <p class="landing-eyebrow" data-i="landingShortcutsKicker">START WITH THE ISSUE</p>
+                    <h2 id="shortcuts-title" data-i="landingShortcutsTitle">What needs attention?</h2>
+                    <div class="landing-search"><input id="q"
+                            placeholder="What is the problem? e.g. pothole, water leak"
+                            aria-label="Describe the civic problem"><button class="btn landing-primary"
+                            id="landingSearchAction" data-i="landingSearchAction">Continue to report</button></div>
+                    <div class="chips"><span>Pothole</span><span>Water leak</span><span>Garbage</span><span>Street
+                            light</span></div>
+                    <h3 data-i="landingCategoryTitle">Or choose a category</h3>
+                    <div class="grid" id="cats"></div>
+                </div>
+            </section>
+            <section class="landing-final">
+                <div class="landing-section-inner">
+                    <p class="landing-eyebrow" data-i="landingFinalKicker">A BETTER RECORD STARTS HERE</p>
+                    <h2 data-i="landingFinalTitle">Make every issue count.</h2>
+                    <p data-i="landingFinalCopy">Report a local issue, follow its progress, and review the outcome.</p>
+                    <div class="landing-actions"><button class="btn landing-primary" onclick="go('report')"
+                            data-i="landingReport">Report an issue</button><button class="btn landing-secondary"
+                            onclick="go('track')" data-i="landingTrack">Track a complaint</button><button
+                            class="btn landing-secondary" onclick="go('map')" data-i="landingExploreMap">Explore the
+                            map</button></div>
+                </div>
+            </section>
+        </section>
+        <section class="view" id="v-auth">
+            <h2>Account access</h2>
+            <p class="mut">Create a citizen account or sign in to continue. Department and administrator accounts are
+                issued by the platform.</p>
+            <p class="mut" id="authMessage" role="alert" aria-live="polite"></p>
+            <div class="auth-panel">
+                <form class="card" id="loginForm">
+                    <h3>Sign in</h3>
+                    <label>Email<input name="email" type="email" autocomplete="username" required
+                            maxlength="254"></label>
+                    <label>Password<input name="password" type="password" autocomplete="current-password" required
+                            maxlength="200"></label>
+                    <button class="btn rust" type="submit">Sign in</button>
+                    <p class="mut auth-alternate">New here? <button type="button" class="text-button"
+                            id="openRegister">Create a citizen account</button></p>
+                </form>
+            </div>
+        </section>
+        <section class="view" id="v-register">
+            <h2>Create citizen account</h2>
+            <p class="mut">Register a citizen account to submit and manage your civic reports.</p>
+            <p class="mut" id="registerMessage" role="alert" aria-live="polite"></p>
+            <div class="auth-panel">
+                <form class="card" id="registerForm">
+                    <label>Name<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label>
+                    <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+                    <label>Password<input name="password" type="password" autocomplete="new-password" required
+                            minlength="10" maxlength="200"></label>
+                    <button class="btn rust" type="submit">Register</button>
+                    <p class="mut auth-alternate">Already have an account? <button type="button" class="text-button"
+                            id="openLogin">Sign in</button></p>
+                </form>
+            </div>
+        </section>
+        <section class="view info-view" id="v-help">
+            <h2>Help</h2>
+            <article class="card">
+                <h3>Report a civic issue</h3>
+                <p>Sign in with a citizen account, choose Report, take or choose a photo, add an optional title and
+                    description, select the issue location on the map (or enter coordinates if map tiles are
+                    unavailable), choose a category,
+                    and submit. A ticket ID is shown after it is saved.</p>
+            </article>
+            <article class="card">
+                <h3>Find and track a ticket</h3>
+                <p>Choose Track and enter the ticket ID. Ticket lookup does not require sign-in. The public view shows
+                    the ticket timeline and limited complaint details.</p>
+            </article>
+            <article class="card">
+                <h3>Review progress and resolution</h3>
+                <p>Use the ticket timeline to see recorded progress. When an officer submits work for citizen
+                    confirmation, the owning citizen can review the private evidence and confirm the resolution or
+                    reject it to reopen the issue.</p>
+            </article>
+            <article class="card">
+                <h3>Department officers</h3>
+                <p>Officers sign in with an account issued by the platform. Their work queue is limited to their
+                    department. They can start work, upload resolution evidence, and submit completed work for the
+                    citizen to review.</p>
+            </article>
+        </section>
+        <section class="view info-view" id="v-contact">
+            <h2>Contact</h2>
+            <p id="contactStatus" class="mut">A support contact has not been configured for this deployment.</p>
+            <p id="contactEmailRow" hidden><b>Email:</b> <a id="contactEmail"></a></p>
+            <p class="mut">The Contact action opens your email application; the platform does not send or confirm
+                delivery of messages.</p>
+            <p class="mut">Site administrators can configure the public support email by editing the support-email value
+                in index.html.</p>
+        </section>
+        <section class="view info-view" id="v-privacy">
+            <h2>Privacy</h2>
+            <article class="card">
+                <h3>Account and complaint information</h3>
+                <p>Accounts store a name, email address, password hash, role, and (for staff) department association.
+                    Reports can store a title, description, category, ticket ID, workflow history, account owner,
+                    deadlines, and a location pin or coordinates.</p>
+            </article>
+            <article class="card">
+                <h3>Photos and evidence</h3>
+                <p>A citizen can capture a live report photo after granting location access. On report submission, the
+                    photo is stored in private local storage by default, or configured private S3-compatible storage,
+                    and is visible only to the report owner, authorized department staff, and administrators through an
+                    access-checked endpoint. Department resolution evidence uses the same private storage.</p>
+            </article>
+            <article class="card">
+                <h3>Public visibility</h3>
+                <p>Ticket lookup for visitors provides a limited summary and omits complaint descriptions, precise
+                    location, account identifiers, and event notes. The public issue map displays eligible tickets with
+                    approximate, rounded locations and safe ticket fields. Choosing nearby reports requests browser
+                    location and filters reports within 5 km in the current browser. Owners and authorized department
+                    staff can see details permitted by their role.</p>
+            </article>
+            <article class="card">
+                <h3>Authentication and access</h3>
+                <p>Passwords are stored as bcrypt hashes. Sign-in uses a signed, HttpOnly, SameSite=Lax cookie. Citizen
+                    access is limited to their own reports; officer access is department-scoped; administrators have the
+                    permissions defined by the application.</p>
+            </article>
+            <p class="mut">The application does not define a retention schedule in its interface. Database and uploaded
+                evidence retention depend on how the deployment is operated and configured.</p>
+        </section>
+        <!-- REPORT -->
+        <section class="view" id="v-report">
+            <div class="card" style="max-width:640px;margin:auto">
+                <div class="steps" id="steps"></div>
+                <h3 id="stepT"></h3>
+                <div id="s1">
+                    <div class="grid" id="catPick"></div>
+                    <p class="mut" id="sugg"></p>
+                    <p class="mut" id="formError" role="alert"></p>
+                </div>
+                <div id="s2" hidden>
+                    <div class="capture-panel" id="drop">
+                        <video id="cameraPreview" autoplay playsinline muted hidden></video>
+                        <img id="photoPreview" alt="Report photo preview" hidden>
+                        <div class="capture-actions">
+                            <button class="btn line" type="button" id="cameraStart">📍 Allow location &amp; open
+                                camera</button>
+                            <button class="btn rust" type="button" id="capturePhoto" hidden>Take photo</button>
+                            <button class="btn line" type="button" id="choosePhoto">Use phone camera or choose photo</button>
+                            <input id="reportPhotoFile" type="file" accept="image/*" capture="environment" hidden>
+                        </div>
+                        <p class="mut" id="photoNotice" role="status" aria-live="polite">A report photo and issue location
+                            are required. Use the camera or choose an image; photos are attached privately.</p>
+                    </div>
+                    <input id="title" maxlength="120" placeholder="Short issue title (optional)"
+                        style="margin-top:12px">
+                    <textarea id="desc" rows="3" maxlength="2000" placeholder="Describe the problem (optional)"
+                        style="margin-top:12px"></textarea>
+                    <p class="mut priority-privacy-note">Google Gemini checks that your issue title, description,
+                        selected category, and live photo are relevant before submission. This content is sent to Google
+                        for review; GPS coordinates and account details are not sent for this check. Priority is also an
+                        AI recommendation for staff review. Avoid including sensitive personal information.</p>
+                    <div class="voice-controls" style="margin-top:8px">
+                        <button class="btn line" type="button" id="mic" aria-pressed="false">🎤 Start voice
+                            input</button>
+                        <button class="btn line" type="button" id="voiceContinue" hidden>Continue speaking</button>
+                    </div>
+                    <p id="voiceStatus" class="mut" role="status" aria-live="polite" hidden></p>
+                </div>
+                <div id="s3" hidden>
+                    <p class="mut">The map centers on your GPS position. Check or adjust the issue pin inside the 50 m
+                        orange circle; pins outside it are not allowed.</p>
+                    <div id="pickMap" class="leaflet-map picker-map" role="application"
+                        aria-label="Select complaint location on map"></div>
+                    <div id="manualLocation" hidden>
+                        <p class="mut">Map tiles are unavailable. You can enter coordinates manually.</p>
+                        <div class="row"><label>Latitude<input id="manualLat" type="number" min="-90" max="90"
+                                    step="any"></label><label>Longitude<input id="manualLng" type="number" min="-180"
+                                    max="180" step="any"></label><button class="btn line" id="manualLocationUse"
+                                type="button">Use coordinates</button></div>
+                    </div>
+                    <p class="mut" id="locationStatus" aria-live="polite">No location selected.</p>
+                    <div id="dupBox"></div>
+                </div>
+                <div id="s4" hidden style="text-align:center"><svg class="tick" width="84" height="84"
+                        viewBox="0 0 80 80">
+                        <circle cx="40" cy="40" r="36" fill="#10B981" />
+                        <path d="M24 41l11 11 21-23" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round"
+                            stroke-linejoin="round" />
+                    </svg>
+                    <h2 id="tkId"></h2>
+                    <p id="tkDue" class="mut"></p>
+                    <p id="tkPriority" class="mut"></p>
+                    <p id="tkStatus" class="mut"></p>
+                    <button class="btn line" id="retryReportPhoto" type="button" hidden>Retry photo upload</button>
+                    <div id="qr"></div>
+                    <p class="mut" style="margin:0 0 10px">Scan this QR to track your issue</p><button class="btn line"
+                        id="prt">🖨️ Print receipt</button> <button class="btn rust" id="tkGo">Track my issue</button>
+                </div>
+                <div class="row" style="justify-content:space-between;margin-top:18px" id="wizBtns"><button
+                        class="btn line" id="back">Back</button><button class="btn rust" id="next">Next</button></div>
+            </div>
+        </section>
+        <!-- TRACK -->
+        <section class="view" id="v-track">
+            <div class="card" style="max-width:640px;margin:auto">
+                <div class="row"><input id="tid" placeholder="Ticket ID e.g. CIV-..." style="flex:1"><button
+                        class="btn rust" id="tgo">Track</button></div>
+                <div class="mut" style="margin-top:8px">Enter the ticket ID returned after submitting a report. <a
+                        href="#" id="try">View demo ticket 48872</a> · no login needed</div>
+            </div>
+            <div id="tview"></div>
+        </section>
+        <!-- MAP -->
+        <section class="view" id="v-map">
+            <h2 style="margin-top:0">Saved civic issues</h2>
+            <p class="mut">Only public ticket details and approximate issue locations appear here; citizen details and
+                staff notes stay private.</p>
+            <div class="row map-filters" style="justify-content:flex-start;margin-bottom:12px"><button class="btn line"
+                    id="nearbyReports" type="button" aria-pressed="false">Show nearby reports</button><span
+                    id="nearbyStatus" class="mut" role="status" aria-live="polite"></span><label>Category<select
+                        id="mapCategory">
+                        <option value="all">All categories</option>
+                    </select></label><label>Status<select id="mapStatus">
+                        <option value="all">All statuses</option>
+                        <option value="overdue">Overdue</option>
+                        <option value="escalated">Escalated</option>
+                        <option value="assigned">Assigned</option>
+                        <option value="in_progress">In progress</option>
+                        <option value="resolution_pending_confirmation">Awaiting citizen</option>
+                        <option value="reopened">Reopened</option>
+                        <option value="closed">Closed</option>
+                    </select></label><button class="btn line" id="mapRefresh">Refresh map</button></div>
+            <div class="two">
+                <div class="card">
+                    <div id="mainMap" class="leaflet-map main-map" role="application"
+                        aria-label="Filterable map of saved civic complaints"></div>
+                    <p class="mut" id="mapMessage" aria-live="polite">Loading mapped reports…</p>
+                </div>
+                <div class="card map-nearby-panel" id="popup" aria-live="polite">
+                    <h3>Nearby public reports</h3>
+                    <p class="mut">Choose a report to focus its location on the map.</p>
+                    <div id="nearbyIssueList">
+                        <p class="mut">Loading public reports…</p>
+                    </div>
+                    <div id="selectedMapReport" hidden></div>
+                </div>
+            </div>
+        </section>
+        <!-- WARD -->
+        <section class="view" id="v-ward">
+            <h2 style="margin-top:0">🏆 Ward leaderboard</h2>
+            <p class="mut">Illustrative scores from the original browser demo records.</p>
+            <div class="card" id="wards"></div>
+        </section>
+        <section class="view" id="v-rankings" aria-labelledby="rankingsTitle">
+            <h1 id="rankingsTitle" style="margin-top:0">Officer ratings</h1>
+            <p class="mut">Feedback comes from citizens who confirmed a completed report. Ratings describe service
+                experiences; they are not a finding about an officer’s honesty.</p>
+            <div id="rankingsMessage" class="card ranking-message" role="status" aria-live="polite">Loading officer
+                ratings…</div>
+            <div id="rankingsList" class="officer-rankings" aria-live="polite"></div>
+        </section>
+        <section class="view" id="v-mine">
+            <h2 style="margin-top:0">📋 My saved reports</h2>
+            <p class="mut">Reports submitted from your account.</p>
+            <div id="mine"></div>
+        </section>
+        <section class="view" id="v-profile" aria-labelledby="profileTitle">
+            <h2 id="profileTitle" style="margin-top:0">My profile</h2>
+            <p class="mut">Your citizen account details and report access.</p>
+            <div class="card profile-card">
+                <h3>Account details</h3>
+                <dl class="profile-details">
+                    <div>
+                        <dt>Name</dt>
+                        <dd id="profileName"></dd>
+                    </div>
+                    <div>
+                        <dt>Email</dt>
+                        <dd id="profileEmail"></dd>
+                    </div>
+                    <div>
+                        <dt>Account type</dt>
+                        <dd id="profileRole">Citizen</dd>
+                    </div>
+                </dl>
+                <p class="mut">To protect your account, these details are view-only here.</p>
+                <button type="button" class="btn rust" id="profileReports">View my reports</button>
+            </div>
+        </section>
+        <!-- DEPARTMENT / ADMIN DASHBOARD -->
+        <section class="view" id="v-dash" aria-labelledby="dashTitle">
+            <header class="dept-dash-header">
+                <div class="dept-dash-heading">
+                    <p class="dept-eyebrow" id="dashEyebrow">DEPARTMENT OPERATIONS</p>
+                    <h1 id="dashTitle">Operations dashboard</h1>
+                    <p id="dashIntro">Review assigned complaints, deadlines, and the next action for each case.</p>
+                </div>
+                <div class="dept-dash-refresh">
+                    <button class="btn line" id="queueRefresh" type="button">Refresh data</button>
+                    <p class="dept-refresh-time" id="lastRefreshed" role="status">Not refreshed yet</p>
+                </div>
+            </header>
+            <p class="dept-dashboard-feedback" id="dashboardFeedback" role="status" aria-live="polite" hidden></p>
+            <div class="dept-kpi-grid" id="kpi" aria-label="Complaint summary"></div>
+
+            <section class="dept-queue-section" aria-labelledby="queueTitle">
+                <div class="dept-queue-heading">
+                    <div>
+                        <p class="dept-eyebrow">PRIORITY WORKSPACE</p>
+                        <h2 id="queueTitle">Complaint work queue</h2>
+                        <p class="dept-queue-count" id="queueCount" aria-live="polite">Loading authorized complaints…
+                        </p>
+                    </div>
+                    <div class="dept-queue-controls">
+                        <label class="dept-control">
+                            <span>Search</span>
+                            <input id="queueSearch" type="search" placeholder="ID, title, status, priority or location"
+                                autocomplete="off">
+                        </label>
+                        <label class="dept-control">
+                            <span>Filter queue</span>
+                            <select id="queueFilter">
+                                <option value="all">All complaints</option>
+                                <option value="open">Open complaints</option>
+                                <option value="action_required">Action required</option>
+                                <option value="overdue">Overdue</option>
+                                <option value="due_soon">Due soon</option>
+                                <option value="assigned">Assigned</option>
+                                <option value="in_progress">In progress</option>
+                                <option value="reopened">Reopened</option>
+                                <option value="resolution_pending_confirmation">Awaiting citizen</option>
+                                <option value="escalated">Escalated</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+                <div class="dept-table-wrap">
+                    <table class="dept-queue-table">
+                        <caption class="dept-visually-hidden">Complaints ordered by deadline urgency with their status
+                            and next action</caption>
+                        <thead id="queueHead">
+                            <tr>
+                                <th scope="col">Priority</th>
+                                <th scope="col">Ticket and issue</th>
+                                <th scope="col">Location</th>
+                                <th scope="col">Deadline</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Next action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="queue">
+                            <tr>
+                                <td colspan="6">Loading authorized complaints…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="dept-admin-analytics" id="adminAnalytics" aria-labelledby="adminAnalyticsTitle" hidden>
+                <div>
+                    <p class="dept-eyebrow">PLATFORM-WIDE VIEW</p>
+                    <h2 id="adminAnalyticsTitle">Accountability metrics</h2>
+                    <p class="dept-muted">Aggregated from administrator-authorized complaint and event records.</p>
+                </div>
+                <div class="dept-admin-metric-grid" id="adminAnalyticsGrid"></div>
+                <p class="dept-muted dept-metric-note" id="adminSlaNote"></p>
+            </section>
+        </section>
+    </main>
+    <footer class="foot"><b>LogicLoops</b> · Civic Issue Escalation &amp; Accountability Platform<br><a href="#help"
+            data-view="help">Help</a><a href="#contact" data-view="contact">Contact</a><a href="#privacy"
+            data-view="privacy">Privacy</a><br><span>Zinnovation 4.0 · Smart &amp;
+            Sustainable Cities</span></footer>
+    <button class="fab cit-only" onclick="go('report')" title="Report a problem">＋<span>Report</span></button>
+    <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Complaint details">
+        <div id="dBody"></div>
+    </div>
+    <div id="toast"></div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="i18n.js"></script>
+    <script src="script.js"></script>
+    <script>
+        if ("serviceWorker" in navigator && location.protocol !== "file:") {
+            window.addEventListener("load", () => navigator.serviceWorker.register("/service-worker.js").catch(error => console.error("Service worker registration failed:", error)));
+        }
+    </script>
+</body>
+
+</html>
