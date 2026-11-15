@@ -42,6 +42,16 @@ function normalizeComplaintInput(body) {
         return { error: validationError("Choose a valid complaint category.", "category") };
     }
 
+    const rawAdditionalCategories = body.additionalCategories === undefined ? [] : body.additionalCategories;
+    if (!Array.isArray(rawAdditionalCategories) || rawAdditionalCategories.length > CATEGORIES.size) {
+        return { error: validationError("Additional issue types must be a list of valid categories.", "additionalCategories") };
+    }
+    const additionalCategories = [...new Set(rawAdditionalCategories.map(value =>
+        typeof value === "string" ? value.trim().toLowerCase() : ""))].filter(value => value && value !== category);
+    if (additionalCategories.some(value => !CATEGORIES.has(value))) {
+        return { error: validationError("Choose valid additional issue types.", "additionalCategories") };
+    }
+
     const description = typeof body.description === "string" ? body.description.trim() : "";
     if (description.length > 2000) {
         return { error: validationError("Description must be 2,000 characters or fewer.", "description") };
@@ -80,6 +90,7 @@ function normalizeComplaintInput(body) {
             title,
             description,
             category,
+            additionalCategories,
             location: {
                 latitude: latitude.value,
                 longitude: longitude.value,

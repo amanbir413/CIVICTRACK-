@@ -90,6 +90,7 @@ function nav() {
     $$("#nav button").forEach(b => b.onclick = () => go(b.dataset.v));
 }
 function updateSession() {
+    resetDashboardForAccountChange();
     role = ["officer", "supervisor", "department_head", "administrator"].includes(currentUser?.role) ? "dept" : "cit";
     document.body.classList.toggle("dept", role === "dept");
     $("#brandT").textContent = currentUser?.department?.name || (currentUser?.role === "administrator" ? "Administrator" : "CivicTrack");
@@ -246,7 +247,9 @@ let R = { step: 1, cat: "roads", latitude: null, longitude: null }; const guess 
 
 const MAP_CENTER = [22.5726, 88.3639];
 const NEARBY_RADIUS_METERS = 5000;
-const REPORT_PIN_RADIUS_METERS = 50;
+// Broad distance limits are for the current demonstration/testing setup.
+const REPORT_PIN_RADIUS_METERS = 10000;
+const RESOLUTION_EVIDENCE_RADIUS_METERS = 10000;
 let deviceLocation = null, locationRequestPromise = null, reportLocationAnchor = null, reportLocationCircle = null, gpsAccuracyCircle = null, currentLocationMarker = null;
 function requestDeviceLocation() {
     if (deviceLocation) return Promise.resolve(deviceLocation);
@@ -358,7 +361,7 @@ function initializeMaps() {
         maps.pick = makeLeafletMap("#pickMap", 18);
         if (!maps.pick) return;
         maps.pick.on("click", e => setReportLocation(e.latlng.lat, e.latlng.lng));
-        maps.pick.on("tileerror", () => { $("#manualLocation").hidden = false; $("#locationStatus").textContent = "Map tiles are unavailable. Enter coordinates manually within 50 m of the GPS pin."; });
+        maps.pick.on("tileerror", () => { $("#manualLocation").hidden = false; $("#locationStatus").textContent = "Map tiles are unavailable. Enter coordinates manually within 10 km of the GPS pin."; });
     }
     syncReportLocationMap();
     if (R.latitude !== null && R.longitude !== null) setReportLocation(R.latitude, R.longitude, false);
@@ -380,7 +383,7 @@ function setReportLocation(latitude, longitude, search = true) {
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return toast("Enter valid latitude and longitude.");
     if (reportLocationAnchor && distanceMeters(reportLocationAnchor, { latitude, longitude }) > REPORT_PIN_RADIUS_METERS) {
         if (selectedMarker && R.latitude !== null && R.longitude !== null) selectedMarker.setLatLng([R.latitude, R.longitude]);
-        $("#locationStatus").textContent = "Choose a pin within 50 m of your current GPS location. The orange circle shows the allowed area.";
+        $("#locationStatus").textContent = "Choose a pin within 10 km of your current GPS location. The orange circle shows the allowed area.";
         return;
     }
     R.latitude = latitude; R.longitude = longitude;
@@ -391,7 +394,7 @@ function setReportLocation(latitude, longitude, search = true) {
         maps.pick.setView(point, Math.max(maps.pick.getZoom(), 15));
     }
     $("#manualLat").value = latitude.toFixed(6); $("#manualLng").value = longitude.toFixed(6);
-    $("#locationStatus").textContent = "Selected location " + latitude.toFixed(5) + ", " + longitude.toFixed(5) + ". You may adjust it within 50 m of your GPS location.";
+    $("#locationStatus").textContent = "Selected location " + latitude.toFixed(5) + ", " + longitude.toFixed(5) + ". You may adjust it within 10 km of your GPS location.";
     if (search) dupCheck();
 }
 function drawMap(id, pick) {
@@ -423,7 +426,7 @@ function mapUI() {
     };
 }
 function markerColor(report) { return report.isOverdue || report.isEscalated ? "#dc2626" : report.status === "closed" ? "#059669" : "#ea7a18"; }
-function publicStatusName(status) { return ({ assigned: "Received by department", in_progress: "Department work underway", resolution_pending_confirmation: "Resolution ready for review", reopened: "Reopened for follow-up", closed: "Closed" })[status] || "Registered"; }
+function publicStatusName(status) { return ({ assigned: "Received by department", in_progress: "Department work underway", supervisor_review: "Supervisor reviewing completed work", resolution_pending_confirmation: "Resolution ready for review", reopened: "Reopened for follow-up", closed: "Closed" })[status] || "Registered"; }
 function showMapReport(report, which = "main") {
     const target = which === "home" || which === "explore" ? $(which === "home" ? "#homeMapDetail" : "#exploreMapDetail") : $("#selectedMapReport") || $("#popup");
     if (!target) return;
@@ -712,7 +715,7 @@ $("#cameraStart").onclick = async () => {
         R.latitude = location.latitude; R.longitude = location.longitude;
         $("#manualLat").value = location.latitude.toFixed(6); $("#manualLng").value = location.longitude.toFixed(6);
         const accuracy = Number.isFinite(location.accuracy) ? Math.round(location.accuracy) : null;
-        $("#locationStatus").textContent = `Blue dot: current GPS estimate${accuracy !== null ? `; blue circle: reported uncertainty of about ${accuracy} m` : ""}. Orange circle: the 50 m pin adjustment limit. ${accuracy !== null && accuracy > 50 ? "GPS is less precise than the allowed pin radius; enable precise location on your device for a more reliable fix." : "Adjust the pin inside the orange circle if needed."}`;
+        $("#locationStatus").textContent = `Blue dot: current GPS estimate${accuracy !== null ? `; blue circle: reported uncertainty of about ${accuracy} m` : ""}. Orange circle: the 10 km pin adjustment limit. ${accuracy !== null && accuracy > REPORT_PIN_RADIUS_METERS ? "GPS accuracy is too low for a reliable pin; enable precise location on your device." : "Adjust the pin inside the orange circle if needed."}`;
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("Live camera capture requires a secure connection and a supported browser. You can continue and choose a map pin manually.");
         cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
         video.srcObject = cameraStream; video.hidden = false; $("#photoPreview").hidden = true;
@@ -734,18 +737,6 @@ $("#capturePhoto").onclick = () => {
     }, "image/jpeg", .82);
     stopCameraStream();
 };
-$("#choosePhoto").onclick = () => $("#reportPhotoFile").click();
-$("#reportPhotoFile").addEventListener("change", async event => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-        const photo = await normalizeSelectedPhoto(file);
-        showReportPhoto(photo, tr("Photo ready. It will be shown publicly on the map with an approximate location. Avoid faces and private details."));
-    } catch (error) {
-        $("#photoNotice").textContent = error.message || "The selected photo could not be used.";
-        toast($("#photoNotice").textContent);
-    } finally { event.target.value = ""; }
-});
 $("#desc").oninput = () => { };
 let speechRecognition = null, speechActive = false, speechText = "", speechTimer = 0, speechCountdown = 0;
 function stopVoiceInput(message = "Voice input stopped.") {
@@ -823,7 +814,7 @@ $("#next").onclick = async () => {
     }
     if (R.step === 2) {
         const nextButton = $("#next");
-        if (!reportPhoto) { $("#photoNotice").textContent = "Take or choose a photo before continuing."; $("#choosePhoto").focus(); return; }
+        if (!reportPhoto) { $("#photoNotice").textContent = "Take a photo with your camera before continuing."; $("#cameraStart").focus(); return; }
         nextButton.disabled = true; nextButton.textContent = "Checking report…";
         try {
             const form = new FormData(); form.append("file", reportPhoto, "report-photo.jpg");
@@ -850,14 +841,13 @@ $("#next").onclick = async () => {
     if (R.step == 3 && (R.latitude === null || R.longitude === null)) return toast("Allow location access to set the issue pin before continuing.");
     if (R.step === 3 && !reportPhoto) {
         $("#formError").textContent = "A photo is required before you can submit this report.";
-        toast("Take or choose a photo before submitting.");
+        toast("Take a photo with your camera before submitting.");
         return;
     }
     if (R.step < 3) return wiz(R.step + 1);
 
     const submitButton = $("#next");
     const formError = $("#formError");
-    const c = cat(R.cat);
     savingComplaint = true;
     submitButton.disabled = true;
     submitButton.textContent = "Savingâ€¦";
@@ -865,12 +855,6 @@ $("#next").onclick = async () => {
     try {
         const reportTitle = $("#title").value.trim();
         const reportDescription = $("#desc").value.trim();
-        const reviewForm = new FormData();
-        reviewForm.append("file", reportPhoto, "report-photo.jpg");
-        const reviewParams = new URLSearchParams({ title: reportTitle, description: reportDescription, category: c[2] });
-        const reviewResponse = await fetch(`/api/complaints/validate-content?${reviewParams}`, { method: "POST", body: reviewForm });
-        const reviewPayload = await reviewResponse.json().catch(() => ({}));
-        if (!reviewResponse.ok) throw new Error(reviewPayload.error?.message || "The report could not be checked. Please try again.");
         const response = await fetch("/api/complaints", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -908,7 +892,8 @@ $("#next").onclick = async () => {
             } catch (error) { photoMessage = `Report saved, but the photo could not be attached: ${error.message}`; }
         }
         $("#tkId").textContent = complaint.ticketId;
-        $("#tkDue").textContent = `Assigned to ${complaint.department.name} · Due ${new Date(complaint.dueAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} (demo SLA)`;
+        const linkedDepartments = (complaint.departmentInvolvements || []).map(item => item.department.name);
+        $("#tkDue").textContent = `Assigned to ${complaint.department.name}` + (linkedDepartments.length ? ` · Also referred to ${linkedDepartments.join(", ")}` : "") + ` · Due ${new Date(complaint.dueAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`;
         $("#tkStatus").textContent = `Status: ${publicStatusName(complaint.status)}` + (photoMessage ? ` · ${photoMessage}` : "");
         $("#retryReportPhoto").hidden = !reportPhoto || photoAttached;
         $("#tkGo").onclick = () => trackSavedComplaint(complaint.ticketId);
@@ -931,6 +916,7 @@ $("#next").onclick = async () => {
         formError.textContent = error.message.includes("Failed to fetch")
             ? "The complaint service is unavailable. Check that the server and database are running, then try again."
             : error.message;
+        formError.scrollIntoView({ behavior: "smooth", block: "center" });
     } finally {
         savingComplaint = false;
         submitButton.disabled = false;
@@ -952,7 +938,7 @@ let currentSavedComplaintForShare = null;
 function renderSavedComplaint(complaint) {
     currentSavedComplaintForShare = complaint;
     cur = null;
-    const status = ({ assigned: "Received by department", in_progress: "Department work underway", reopened: "Reopened for follow-up", resolution_pending_confirmation: "Resolution ready for your review", closed: "Closed" })[complaint.status] || "Registered";
+    const status = ({ assigned: "Received by department", in_progress: "Department work underway", supervisor_review: "Supervisor reviewing completed work", reopened: "Reopened for follow-up", resolution_pending_confirmation: "Resolution ready for your review", closed: "Closed" })[complaint.status] || "Registered";
     const checklistItems = [
         ["officer_acknowledged", "Officer acknowledged"],
         ["inspection_progress", "Inspection progress"],
@@ -982,14 +968,33 @@ function renderSavedComplaint(complaint) {
     const displayTitle = complaint.title || "Private complaint details";
     const state = complaint.isEscalated ? '<p class="od">SLA escalation recorded. Workflow status remains unchanged.</p>' : complaint.isOverdue ? '<p class="od">This complaint is overdue and awaiting department action.</p>' : '';
     const demoNotice = complaint.isDemo ? `<p class="public-demo-label">${esc(tr("Seeded demonstration scenario; not a real municipal complaint."))}</p>` : "";
-    const evidence = (complaint.evidence || []).map(item => { const label = item.kind === "report" ? "Citizen report photo" : "Resolution evidence"; const url = evidenceApiUrl(item.id); return `<a href="${esc(url)}" target="_blank" rel="noopener"><img class="evidence-thumb" src="${esc(url)}" crossorigin="use-credentials" alt="${label}" onerror="this.alt='Photo could not be loaded';this.classList.add('evidence-load-error')"></a>`; }).join("");
-    const responseControls = complaint.viewerIsOwner && complaint.status === "resolution_pending_confirmation" ? `<div class="row"><button class="btn grn" onclick="respondToResolution('${esc(complaint.ticketId)}','confirm')">Confirm resolution</button><button class="btn rust" onclick="respondToResolution('${esc(complaint.ticketId)}','reject')">Reject and reopen</button></div><p class="mut">Review the department evidence before responding.</p>` : complaint.viewerIsOwner && complaint.status === "closed" ? '<p>âœ… You confirmed this resolution.</p>' : '';
+    const evidenceFiles = Array.isArray(complaint.evidence) ? complaint.evidence : [];
+    const renderCitizenPhotoSection = (kind, title, missingText) => {
+        const files = evidenceFiles.filter(item => item.kind === kind);
+        const publicReportPhoto = kind === "report" && complaint.reportPhotoUrl
+            ? '<span class="evidence-photo-wrap"><img class="evidence-thumb" src="' + esc(API_BASE + complaint.reportPhotoUrl) + '" alt="' + esc(title) + '" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="mut evidence-load-error" hidden>Photo could not be loaded.</span></span>'
+            : "";
+        const photos = publicReportPhoto || files.map(item => {
+            const url = evidenceApiUrl(item.id);
+            return `<span class="evidence-photo-wrap"><img class="evidence-thumb" src="${esc(url)}" crossorigin="use-credentials" alt="${esc(title)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="mut evidence-load-error" hidden>Photo could not be loaded.</span></span>`;
+        }).join("");
+        return `<section class="evidence-photo-section"><h4>${esc(title)}</h4>${photos ? `<div class="evidence-gallery">${photos}</div>` : `<p class="mut">${esc(missingText)}</p>`}</section>`;
+    };
+    const evidence = renderCitizenPhotoSection("report", "Report photo", "Report photo is not attached yet.") +
+        renderCitizenPhotoSection("resolution", "Resolution evidence", "Resolution evidence photo is not attached yet.");
+    const additionalWork = Array.isArray(complaint.departmentInvolvements) ? complaint.departmentInvolvements : [];
+    const involvementLabels = { requested: "Awaiting department acceptance", accepted: "Accepted by department", assigned: "Assigned to officer", in_progress: "Work underway", supervisor_review: "Supervisor reviewing work", closed: "Completed", declined: "Not accepted" };
+    const involvementSection = additionalWork.length ? '<section class="department-involvements"><h3>Additional department work</h3><p class="mut">These teams are handling related work under this ticket.</p>' +
+        additionalWork.map(item => '<article class="department-involvement-card"><div class="row" style="justify-content:space-between"><strong>' + esc(item.department.name) + ' · ' + esc(item.category.label) + '</strong><span class="tag s0">' + esc(involvementLabels[item.status] || item.status) + '</span></div><p>' + esc(item.reason) + '</p><p class="mut">Target deadline: ' + esc(new Date(item.dueAt).toLocaleString("en-IN")) + '</p>' +
+            (item.events?.length ? '<ol class="department-involvement-timeline">' + item.events.map(event => '<li><b>' + esc(event.note) + '</b><small>' + esc(new Date(event.createdAt).toLocaleString("en-IN")) + '</small></li>').join("") + '</ol>' : '') + '</article>').join("") + '</section>' : '';
+    const otherWorkOpen = additionalWork.some(item => !["closed", "declined"].includes(item.status));
+    const responseControls = complaint.viewerIsOwner && complaint.status === "resolution_pending_confirmation" ? `<div class="row"><button class="btn grn" onclick="respondToResolution('${esc(complaint.ticketId)}','confirm')" ${otherWorkOpen ? "disabled" : ""}>Confirm resolution</button><button class="btn rust" onclick="respondToResolution('${esc(complaint.ticketId)}','reject')">Reject and reopen</button></div><p class="mut">${otherWorkOpen ? "The overall report can be confirmed after each additional department finishes its work." : "Review the department evidence before responding."}</p>` : complaint.viewerIsOwner && complaint.status === "closed" ? '<p>âœ… You confirmed this resolution.</p>' : '';
     const legalDocumentControls = complaint.viewerIsOwner ? `<section class="case-document-card" aria-labelledby="caseDocumentTitle">
         <div><p class="eyebrow">CITIZEN CASE RECORD</p><h3 id="caseDocumentTitle">Download the case timeline</h3>
         <p class="mut">Prepare a reviewable record of this report and its workflow. Choose whether to include exact GPS and photo evidence, then print or save as PDF. It is not an official filing or legal advice.</p></div>
         <button type="button" class="btn line" data-case-document="${esc(complaint.ticketId)}">Prepare case record</button>
     </section>` : "";
-    $("#tview").innerHTML = `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(complaint.ticketId)} · ${esc(displayTitle)}</h3><span class="tag s0">${esc(status)}</span></div>${state}${legalDocumentControls}${demoNotice}${description}<p><b>Category:</b> ${esc(complaint.category.label)} · <b>Department:</b> ${esc(complaint.department.name)}</p>${due}${priority}<p class="mut">${esc(location)}</p>${gps}<p class="mut">Created ${new Date(complaint.createdAt).toLocaleString("en-IN")}</p><section class="citizen-checklist"><h3>Department progress checklist</h3><ul>${checklist}</ul></section>${evidence ? `<h3>Report photos and resolution evidence</h3><div class="evidence-gallery">${evidence}</div>` : ''}${responseControls}</div><div class="two" style="margin-top:14px"><div class="card"><h3>Saved activity history</h3><div class="tl">${events || '<p class="mut">No events recorded.</p>'}</div></div><div class="card"><h3>What happens next?</h3><p class="mut">${complaint.status === 'resolution_pending_confirmation' ? 'Review the attached evidence and confirm the work, or reject it to reopen the report.' : complaint.status === 'closed' ? 'This complaint is closed.' : 'The assigned department will update this saved complaint through its progress checklist.'}</p></div></div>`;
+    $("#tview").innerHTML = `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(complaint.ticketId)} · ${esc(displayTitle)}</h3><span class="tag s0">${esc(status)}</span></div>${state}${legalDocumentControls}${demoNotice}${description}<p><b>Category:</b> ${esc(complaint.category.label)} · <b>Department:</b> ${esc(complaint.department.name)}</p>${due}${priority}<p class="mut">${esc(location)}</p>${gps}<p class="mut">Created ${new Date(complaint.createdAt).toLocaleString("en-IN")}</p><section class="citizen-checklist"><h3>Department progress checklist</h3><ul>${checklist}</ul></section>${involvementSection}<h3>Report photos and resolution evidence</h3>${evidence}${responseControls}</div><div class="two" style="margin-top:14px"><div class="card"><h3>Saved activity history</h3><div class="tl">${events || '<p class="mut">No events recorded.</p>'}</div></div><div class="card"><h3>What happens next?</h3><p class="mut">${complaint.status === 'resolution_pending_confirmation' ? 'Review the attached evidence and confirm the work, or reject it to reopen the report.' : complaint.status === 'closed' ? 'This complaint is closed.' : 'The assigned department will update this saved complaint through its progress checklist.'}</p></div></div>`;
 }
 
 let pendingCaseDocument = null;
@@ -1077,8 +1082,8 @@ async function trackTicket(ticketId = $("#tid").value.trim()) {
 
     const demo = T.find(t => String(t.id) === requestedId);
     if (demo) return showT(demo.id);
-
     $("#tview").innerHTML = '<p class="card" style="max-width:640px;margin:14px auto">Loading saved complaintâ€¦</p>';
+
     try {
         const response = await fetch(`/api/complaints/${encodeURIComponent(requestedId)}`);
         const payload = await response.json().catch(() => ({}));
@@ -1314,13 +1319,34 @@ async function wards() {
     }
 }/* DEPARTMENT OPERATIONS DASHBOARD */
 const DUE_SOON_WINDOW_MS = 4 * 60 * 60 * 1000;
-const DASHBOARD_ACTIONABLE = new Set(["assigned", "in_progress", "reopened"]);
-let dashboardQueue = [], dashboardCounts = {}, dashboardOverview = null;
+const DASHBOARD_ACTIONABLE = new Set(["assigned", "in_progress", "supervisor_review", "reopened"]);
+let dashboardQueue = [], dashboardCounts = {}, dashboardOverview = null, dashboardHeadOverview = null, dashboardWardFilter = "all", linkedWorkItems = [];
 let dashboardLoaded = false, dashboardPending = null, dashboardFilter = "all", dashboardDrawerTrigger = null;
-let activeDepartmentComplaint = null, departmentEvidenceStream = null, departmentEvidenceCapture = null;
+let dashboardAccountKey = null, dashboardRequestVersion = 0;
+let activeDepartmentComplaint = null, activeDepartmentCategories = [], departmentEvidenceStream = null, departmentEvidenceCapture = null;
+
+function resetDashboardForAccountChange() {
+    const nextKey = currentUser ? [currentUser.id, currentUser.role, currentUser.department?.id || currentUser.departmentId || ""].join(":") : "anonymous";
+    if (nextKey === dashboardAccountKey) return;
+    dashboardAccountKey = nextKey;
+    dashboardRequestVersion++;
+    dashboardPending = null;
+    dashboardLoaded = false;
+    dashboardQueue = [];
+    dashboardCounts = {};
+    dashboardOverview = null;
+    dashboardHeadOverview = null;
+    linkedWorkItems = [];
+    dashboardFilter = "all";
+    dashboardWardFilter = "all";
+    const search = $("#queueSearch"), filter = $("#queueFilter"), wardFilter = $("#wardQueueFilter");
+    if (search) search.value = "";
+    if (filter) filter.value = "all";
+    if (wardFilter) wardFilter.value = "all";
+}
 
 function dashStatus(status) {
-    const labels = { assigned: "Assigned", in_progress: "In progress", reopened: "Reopened", resolution_pending_confirmation: "Awaiting citizen", closed: "Closed" };
+    const labels = { assigned: "Assigned", in_progress: "In progress", supervisor_review: "Awaiting supervisor review", reopened: "Reopened", resolution_pending_confirmation: "Awaiting citizen", closed: "Closed" };
     return labels[status] || String(status || "Unknown").replace(/[_-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
 function dashDate(value) {
@@ -1345,6 +1371,7 @@ function dashDue(item, at = Date.now()) {
     if (overdue) label = "Overdue by " + amount + " " + unit;
     else if (item.status === "closed") label = "Closed";
     else if (item.status === "resolution_pending_confirmation") label = "Awaiting citizen";
+    else if (item.status === "supervisor_review") label = "Awaiting supervisor review";
     else if (remaining <= 60000) label = "Due now";
     else if (dueSoon) label = "Due in " + amount + " " + unit;
     else {
@@ -1414,7 +1441,8 @@ function renderDashboardKpis() {
             ["Escalated", escalated.size, "Reports with recorded escalation", "escalated"],
             ["Reopened", reopened.size, "Reports reopened for follow-up", "reopened"],
             ["Open reports", active.length, "All unresolved department work", "open"],
-            ["Awaiting citizen", count("resolution_pending_confirmation"), "Submitted for citizen review", "resolution_pending_confirmation"]]
+            ["Awaiting supervisor review", count("supervisor_review"), "Completed work to review", "supervisor_review"],
+            ["Awaiting citizen", count("resolution_pending_confirmation"), "Approved work submitted for citizen review", "resolution_pending_confirmation"]]
             : [["Action required", action.size, "Includes " + overdueOnly + " overdue, " + reopened.size + " reopened, " + escalated.size + " escalated", "action_required"],
             ["Assigned to start", count("assigned"), "Awaiting an officer work update", "assigned"],
             ["In progress", count("in_progress"), "Currently being worked on", "in_progress"],
@@ -1424,6 +1452,66 @@ function renderDashboardKpis() {
     $("#kpi").innerHTML = items.map(item => '<button class="card dept-kpi" type="button" data-dashboard-filter="' + esc(item[3]) +
         '" aria-pressed="' + (dashboardFilter === item[3]) + '"><span class="dept-kpi-label">' + esc(item[0]) +
         '</span><strong>' + esc(dashMetric(item[1])) + '</strong><span class="dept-kpi-detail">' + esc(item[2]) + '</span></button>').join("");
+}
+function renderHeadOverview() {
+    const panel = $("#headOverviewPanel"), isHead = currentUser?.role === "department_head";
+    panel.hidden = !isHead;
+    $("#wardQueueFilterWrap").hidden = !isHead;
+    if (!isHead || !dashboardHeadOverview) return;
+    const data = dashboardHeadOverview, summary = data.summary || {};
+    const wardRows = Array.isArray(data.wards) ? data.wards : [];
+    const wardLabels = { north_west: "North-West Ward", north_east: "North-East Ward", south_west: "South-West Ward", south_east: "South-East Ward", unknown: "Unmapped reports" };
+    const wards = ["north_west", "north_east", "south_west", "south_east", "unknown"].map(ward => {
+        const row = wardRows.find(item => item.ward === ward) || { open: 0, breached: 0, closed: 0 };
+        if (ward === "unknown" && !Number(row.open || 0) && !Number(row.closed || 0)) return "";
+        const label = wardLabels[ward];
+        return '<button type="button" class="head-ward-card" data-head-ward="' + ward + '" aria-label="Filter complaints for ' + label + '"><span class="head-ward-name">' + esc(label) +
+            '</span><span class="head-ward-stats"><span><b>' + dashMetric(row.open) + '</b> open</span><span><b>' + dashMetric(row.breached) + '</b> overdue</span><span><b>' + dashMetric(row.closed) + '</b> closed</span></span><span class="head-ward-action">View ward complaints <span aria-hidden="true">→</span></span></button>';
+    }).join("");
+    const avg = summary.averageResolutionHours == null ? "—" : dashMetric(summary.averageResolutionHours) + " hrs";
+    const metrics = [
+        ["Open complaints", summary.open], ["Timeline breaches", summary.breached], ["Escalated", summary.escalated],
+        ["Awaiting supervisor review", summary.awaitingReview], ["Awaiting citizen", summary.awaitingCitizen],
+        ["Closed on time", summary.closedOnTime], ["Closed late", summary.closedLate], ["Average resolution", avg]
+    ];
+    $("#headWardSummary").innerHTML = '<div class="head-summary-grid">' + metrics.map(([label, value]) =>
+        '<article class="head-summary-metric"><span>' + esc(label) + '</span><strong>' + (typeof value === "number" ? dashMetric(value) : esc(value)) + '</strong></article>').join("") +
+        '</div><div class="head-ward-heading"><div><h3>Ward performance</h3><p>Choose a ward to filter the complaint queue below.</p></div></div><div class="head-ward-grid">' + wards + '</div>';
+    const workload = Array.isArray(data.officerWorkload) ? data.officerWorkload : [];
+    $("#headWorkload").innerHTML = workload.length ? '<table><thead><tr><th>Officer</th><th>Assigned open</th><th>Overdue</th></tr></thead><tbody>' +
+        workload.map(item => '<tr><td>' + esc(item.officer) + '</td><td>' + dashMetric(item.assigned) + '</td><td>' + dashMetric(item.overdue) + '</td></tr>').join("") +
+        '</tbody></table>' : '<p class="dept-muted">No officer workload is available.</p>';
+}
+async function loadLinkedWork() {
+    const host = $("#linkedWorkList"), count = $("#linkedWorkCount");
+    if (!host || !currentUser?.role || currentUser.role === "administrator") { if (host) host.innerHTML = ""; return; }
+    try {
+        const response = await fetch("/api/officer/involvements");
+        const payload = await dashboardJson(response, "Could not load linked department work.");
+        linkedWorkItems = Array.isArray(payload.involvements) ? payload.involvements : [];
+        count.textContent = linkedWorkItems.length + (linkedWorkItems.length === 1 ? " linked work item" : " linked work items");
+        if (!linkedWorkItems.length) { host.innerHTML = '<p class="dept-muted">No linked work items have been referred to this department.</p>'; return; }
+        let officers = [];
+        if (currentUser.role === "supervisor") {
+            const officerResponse = await fetch("/api/officer/officers");
+            const officerData = await officerResponse.json().catch(() => ({}));
+            if (officerResponse.ok) officers = officerData.officers || [];
+        }
+        const labels = { requested: "Awaiting acceptance", accepted: "Accepted · awaiting assignment", assigned: "Assigned", in_progress: "In progress", supervisor_review: "Awaiting supervisor review", closed: "Completed", declined: "Declined" };
+        host.innerHTML = linkedWorkItems.map(item => {
+            const supervisorActions = currentUser.role === "supervisor" && item.status === "requested"
+                ? '<div class="linked-work-actions"><button class="btn grn" data-involvement-action="accept" data-involvement-id="' + esc(item.id) + '">Accept request</button><button class="btn line" data-involvement-action="decline" data-involvement-id="' + esc(item.id) + '">Decline</button></div>'
+                : currentUser.role === "supervisor" && ["accepted", "assigned"].includes(item.status)
+                    ? '<div class="linked-work-actions"><select data-involvement-officer="' + esc(item.id) + '"><option value="">Choose officer</option>' + officers.map(officer => '<option value="' + esc(officer.id) + '">' + esc(officer.name) + '</option>').join("") + '</select><button class="btn line" data-involvement-action="assign" data-involvement-id="' + esc(item.id) + '">Assign work</button></div>'
+                    : currentUser.role === "supervisor" && item.status === "supervisor_review"
+                        ? '<div class="linked-work-actions"><button class="btn grn" data-involvement-action="approve" data-involvement-id="' + esc(item.id) + '">Approve completion</button><button class="btn line" data-involvement-action="return" data-involvement-id="' + esc(item.id) + '">Return to officer</button></div>' : '';
+            const officerActions = currentUser.role === "officer" && item.status === "assigned"
+                ? '<button class="btn rust" data-involvement-action="start" data-involvement-id="' + esc(item.id) + '">Start linked work</button>'
+                : currentUser.role === "officer" && item.status === "in_progress"
+                    ? '<div class="linked-work-actions"><button class="btn line" data-involvement-action="progress" data-involvement-id="' + esc(item.id) + '">Log inspection progress</button><button class="btn line" data-involvement-action="delay" data-involvement-id="' + esc(item.id) + '">Record delay</button><button class="btn rust" data-involvement-action="submit" data-involvement-id="' + esc(item.id) + '">Submit for supervisor review</button></div>' : '';
+            return '<article class="linked-work-card"><div class="linked-work-top"><div><span class="dept-ticket">' + esc(item.ticketId) + '</span><h3>' + esc(item.department) + ' · ' + esc(item.category) + '</h3><p>' + esc(item.title) + '</p></div><span class="dept-status">' + esc(labels[item.status] || item.status) + '</span></div><p class="linked-work-reason">' + esc(item.reason) + '</p><div class="linked-work-meta"><span>Deadline ' + esc(dashDateTime(item.dueAt)) + '</span>' + (item.officer ? '<span>Officer ' + esc(item.officer) + '</span>' : '') + '</div>' + (item.photos && item.photos.length ? '<div class="linked-work-photos">' + item.photos.map(photo => '<a href="/api/officer/involvements/' + esc(item.id) + '/evidence/' + esc(photo.id) + '" target="_blank" rel="noopener"><img src="/api/officer/involvements/' + esc(item.id) + '/evidence/' + esc(photo.id) + '" alt="Supporting photo" loading="lazy"></a>').join("") + '</div>' : '') + supervisorActions + officerActions + '</article>';
+        }).join("");
+    } catch (error) { count.textContent = "Linked work unavailable"; host.innerHTML = '<p class="dept-dashboard-feedback is-error">' + esc(error.message) + '</p>'; }
 }
 function renderAdminAnalytics() {
     const admin = currentUser?.role === "administrator";
@@ -1441,15 +1529,11 @@ function renderAdminAnalytics() {
 function updateDashboardHeader() {
     const admin = currentUser?.role === "administrator";
     const oversight = ["supervisor", "department_head"].includes(currentUser?.role);
-    if (oversight && dashboardFilter === "all") {
-        dashboardFilter = "overdue";
-        $("#queueFilter").value = "overdue";
-    }
     $("#dashEyebrow").textContent = admin ? "PLATFORM ADMINISTRATION" : oversight ? "DEPARTMENT OVERSIGHT" : "OFFICER WORKSPACE";
     $("#dashTitle").textContent = admin ? "Accountability overview" : oversight ? `${currentUser.role === "supervisor" ? "Supervisor" : "Department head"} dashboard · ${currentUser?.department?.name || "Department"}` : (currentUser?.department?.name || "Department account");
     $("#dashIntro").textContent = admin
         ? "Monitor complaint volume, deadlines, escalation, and resolution outcomes across authorized platform records."
-        : oversight ? "Review every complaint in this department and focus on breached timelines, escalations, and overdue work. This dashboard is read-only."
+        : oversight ? (currentUser.role === "supervisor" ? "Assign complaints, review officer work, and follow up on overdue cases in your department." : "Review department complaints, breached timelines, and escalations.")
             : "Review this department’s reports, update progress, and submit verified resolutions.";
 }
 function renderDashboardQueue() {
@@ -1462,17 +1546,20 @@ function renderDashboardQueue() {
         dashStatus(item.status), priorityLabel(item.priority?.level), item.priority?.reason,
         loc.latitude, loc.longitude, loc.mapX, loc.mapY]
             .filter(value => value !== null && value !== undefined && value !== "").join(" ").toLocaleLowerCase();
-        return (!query || text.includes(query)) && dashMatches(item, dashboardFilter, at);
+        const lat = Number(item.location?.latitude), lng = Number(item.location?.longitude);
+        const ward = item.location?.latitude == null || item.location?.longitude == null ? "unknown" : `${lat >= 30.91204 ? "north" : "south"}_${lng >= 75.85065 ? "east" : "west"}`;
+        const inWard = currentUser?.role !== "department_head" || dashboardWardFilter === "all" || ward === dashboardWardFilter;
+        return inWard && (!query || text.includes(query)) && dashMatches(item, dashboardFilter, at);
     }).sort((a, b) => compareDashboard(a, b, at));
-    $("#queueHead").innerHTML = '<tr><th scope="col">Priority</th><th scope="col">Ticket and issue</th>' +
+    $("#queueHead").innerHTML = '<tr><th scope="col">Priority</th><th scope="col">Report photo</th><th scope="col">Ticket and issue</th>' +
         (admin ? '<th scope="col">Department</th>' : '') + '<th scope="col">Location</th><th scope="col">Deadline</th><th scope="col">Status</th><th scope="col">Next action</th></tr>';
     $("#queueCount").textContent = dashboardFilter === "all" && !query
         ? dashboardQueue.length + (dashboardQueue.length === 1 ? " complaint in this authorized queue" : " complaints in this authorized queue")
         : "Showing " + results.length + " of " + dashboardQueue.length + " complaints" + (query ? ' matching "' + rawSearch + '"' : "");
-    const cols = admin ? 7 : 6;
+    const cols = admin ? 8 : 7;
     if (!results.length) {
         const message = dashboardQueue.length ? "No complaints match this search and filter." : "No complaints are available in this authorized queue.";
-        const clear = dashboardQueue.length && (query || dashboardFilter !== "all")
+        const clear = dashboardQueue.length && (query || dashboardFilter !== "all" || dashboardWardFilter !== "all")
             ? '<button type="button" class="btn line dept-empty-action" data-dashboard-clear>Clear search and filters</button>' : "";
         $("#queue").innerHTML = '<tr class="dept-empty-row"><td colspan="' + cols + '"><span>' + esc(message) + '</span>' + clear + '</td></tr>';
         renderDashboardKpis();
@@ -1487,12 +1574,16 @@ function renderDashboardQueue() {
             loc.mapX != null && loc.mapY != null ? "Schematic map location" : "Not provided";
         const ticket = String(item.ticketId || "Ticket unavailable"), title = String(item.title || "Untitled complaint");
         const category = String(item.category?.label || "Uncategorized");
-        const next = status === "assigned" ? "Review / start" : status === "reopened" ? "Review / resume" :
+        const next = status === "supervisor_review" ? "Review officer work" : status === "assigned" ? "Review / start" : status === "reopened" ? "Review / resume" :
             status === "in_progress" ? "Open complaint" : status === "closed" ? "View record" : "View details";
         const urgency = ({ critical: "critical", high: "high", normal: "normal", low: "low" })[item.priority?.level] || "normal";
         const reason = String(item.priority?.reason || "");
+        const reportPhotoCell = item.reportPhotoUrl
+            ? '<a class="dept-report-photo" href="' + esc(API_BASE + item.reportPhotoUrl) + '" target="_blank" rel="noopener"><img src="' + esc(API_BASE + item.reportPhotoUrl) + '" alt="Open report photo for ' + esc(ticket) + '" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>Photo unavailable</span></a>'
+            : '<span class="dept-report-photo-missing">Not attached</span>';
         return '<tr class="dept-queue-row"><td data-label="Priority"><span class="dept-priority ' + urgency + '" title="' + esc(reason) + '">' + esc(priority) +
             '</span><span class="dept-priority-source">' + esc(prioritySource) + '</span>' + (item.isEscalated === true ? '<span class="dept-escalated">Escalated</span>' : '') + '</td>' +
+            '<td data-label="Report photo" class="dept-report-photo-cell">' + reportPhotoCell + '</td>' +
             '<td data-label="Ticket and issue" class="dept-issue-cell"><span class="dept-ticket">' + esc(ticket) +
             '</span><span class="dept-issue-title">' + esc(title) + '</span><span class="dept-issue-category">' + esc(category) +
             '</span><span class="dept-issue-category">' + Number(item.supportCount || 0) + ' votes · ' + Number(item.commentCount || 0) + ' comments</span></td>' +
@@ -1525,6 +1616,7 @@ async function dashboardJson(response, fallback) {
 }
 function loadOfficerDashboard() {
     if (dashboardPending) return dashboardPending;
+    const requestVersion = dashboardRequestVersion;
     updateDashboardHeader();
     const button = $("#queueRefresh"), label = button.textContent, feedback = $("#dashboardFeedback");
     button.disabled = true;
@@ -1536,11 +1628,12 @@ function loadOfficerDashboard() {
         $("#queue").innerHTML = '<tr class="dept-empty-row"><td colspan="7" role="status">Loading authorized complaints...</td></tr>';
         $("#queueCount").textContent = "Loading authorized complaints...";
     }
-    dashboardPending = (async () => {
+    const request = (async () => {
         try {
             const responses = await Promise.all([fetch("/api/officer/queue"), fetch("/api/officer/counts")]);
             const queueData = await dashboardJson(responses[0], "Could not load the authorized complaint queue.");
             const countData = await dashboardJson(responses[1], "Could not load authorized complaint counts.");
+            if (requestVersion !== dashboardRequestVersion) return false;
             if (!Array.isArray(queueData.queue)) throw new Error("The queue response did not contain a valid complaint list.");
             if (!countData.counts || typeof countData.counts !== "object") throw new Error("The counts response was not valid.");
             let overview = null;
@@ -1549,26 +1642,43 @@ function loadOfficerDashboard() {
                 if (!data.overview || typeof data.overview !== "object") throw new Error("The administrator metrics response was not valid.");
                 overview = data.overview;
             }
+            let headOverview = null;
+            if (currentUser?.role === "department_head") {
+                const response = await fetch("/api/officer/head/overview");
+                const data = await dashboardJson(response, "Could not load the department and ward overview.");
+                headOverview = data;
+            }
+            if (requestVersion !== dashboardRequestVersion) return false;
             dashboardQueue = queueData.queue.filter(item => item && typeof item === "object");
             dashboardCounts = countData.counts;
             dashboardOverview = overview;
+            dashboardHeadOverview = headOverview;
             dashboardLoaded = true;
             renderAdminAnalytics();
+            renderHeadOverview();
             renderDashboardKpis();
             renderDashboardQueue();
+            await loadLinkedWork();
             $("#lastRefreshed").textContent = "Last updated " + new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
             feedback.hidden = true;
             feedback.classList.remove("is-error");
             return true;
         } catch (error) {
+            if (requestVersion !== dashboardRequestVersion) return false;
             dashboardLoadError(error.message || "The dashboard refresh failed.");
             return false;
         } finally {
-            button.disabled = false;
-            button.textContent = label;
+            if (requestVersion === dashboardRequestVersion) {
+                button.disabled = false;
+                button.textContent = label;
+            }
         }
-    })().finally(() => { dashboardPending = null; });
-    return dashboardPending;
+    })();
+    const trackedPending = request.finally(() => {
+        if (requestVersion === dashboardRequestVersion && dashboardPending === trackedPending) dashboardPending = null;
+    });
+    dashboardPending = trackedPending;
+    return trackedPending;
 }
 function dashEventLabel(event) {
     if (event.note && String(event.note).trim()) return String(event.note);
@@ -1587,8 +1697,8 @@ function dashboardMediaSection(title, files, emptyMessage) {
         const alt = file.kind === "report" ? "Original report photograph" : "Resolution evidence photograph";
         const locationNote = file.kind === "resolution" && Number.isFinite(file.captureDistanceMeters)
             ? '<small>Captured ' + esc(file.captureDistanceMeters.toFixed(1)) + ' m from reported location (GPS accuracy ±' + esc(Number(file.captureAccuracyMeters || 0).toFixed(0)) + ' m).</small>' : '';
-        return '<a class="dept-evidence-item" href="' + esc(url) + '" target="_blank" rel="noopener"><img crossorigin="use-credentials" src="' + esc(url) +
-            '" alt="' + esc(alt) + '" loading="lazy"><span>' + esc(dashDateTime(file.createdAt)) + '</span>' + locationNote + '</a>';
+        return '<div class="dept-evidence-item"><img crossorigin="use-credentials" src="' + esc(url) +
+            '" alt="' + esc(alt) + '" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="dept-evidence-error" hidden>Photo could not be loaded.</span><span>' + esc(dashDateTime(file.createdAt)) + '</span>' + locationNote + '</div>';
     }).join("");
     return '<section class="dept-detail-section"><h3>' + esc(title) + '</h3>' +
         (content ? '<div class="dept-evidence-gallery">' + content + '</div>' : '<p class="dept-muted">' + esc(emptyMessage) + '</p>') + '</section>';
@@ -1621,7 +1731,47 @@ async function dOpen(ticketId) {
         }
         const events = Array.isArray(item.events) ? item.events.slice().sort((a, b) =>
             (dashDate(a.createdAt)?.getTime() ?? Infinity) - (dashDate(b.createdAt)?.getTime() ?? Infinity)) : [];
+        const isSupervisor = currentUser?.role === "supervisor";
+        const isHead = currentUser?.role === "department_head";
+        const canInvolveAnotherDepartment = ["officer", "supervisor", "department_head"].includes(currentUser?.role);
+        let departmentOfficers = [];
+        if (isSupervisor) {
+            const officersResponse = await fetch("/api/officer/officers");
+            const officersPayload = await dashboardJson(officersResponse, "Could not load department officers.");
+            departmentOfficers = Array.isArray(officersPayload.officers) ? officersPayload.officers : [];
+        }
         const canUpdateChecklist = ["officer", "administrator"].includes(currentUser?.role) && status !== "closed";
+        const supervisorControls = isSupervisor ? '<section class="dept-detail-section"><h3>Supervisor actions</h3>' +
+            '<label for="assignOfficer">Assign to officer</label><select id="assignOfficer"><option value="">Choose an officer</option>' +
+            departmentOfficers.map(officer => '<option value="' + esc(officer.id) + '"' + (String(item.assignedOfficer?.id || "") === String(officer.id) ? ' selected' : '') + '>' + esc(officer.name) + '</option>').join("") +
+            '</select><button type="button" class="btn line" data-supervisor-assign="' + esc(item.ticketId) + '">Save assignment</button><p class="dept-muted" data-supervisor-message role="status"></p>' +
+            (status === "supervisor_review" ? '<label for="supervisorReviewReason">Reason (required when returning work)</label><textarea id="supervisorReviewReason" rows="3" maxlength="1000" placeholder="Explain what the officer needs to change"></textarea><div class="row"><button type="button" class="btn grn" data-supervisor-review="approve" data-ticket="' + esc(item.ticketId) + '">Approve for citizen review</button><button type="button" class="btn line" data-supervisor-review="return" data-ticket="' + esc(item.ticketId) + '">Return to officer</button></div><p class="dept-muted" data-review-message role="status"></p>' : '') +
+            (item.isEscalated ? '<p class="dept-escalation-note">Already escalated to the department head.</p>' : '<label for="supervisorEscalationReason">Escalation reason</label><textarea id="supervisorEscalationReason" rows="2" maxlength="1000" placeholder="Why does the department head need to review this?"></textarea><button type="button" class="btn line" data-supervisor-escalate="' + esc(item.ticketId) + '">Escalate to department head</button><p class="dept-muted" data-escalation-message role="status"></p>') +
+            '</section>' : '';
+        let otherDepartmentCategories = [];
+        if (canInvolveAnotherDepartment && status !== "closed") {
+            const categoryResponse = await fetch("/api/officer/involvement-categories");
+            const categoryData = await dashboardJson(categoryResponse, "Could not load other department issue types.");
+            otherDepartmentCategories = Array.isArray(categoryData.categories) ? categoryData.categories : [];
+        }
+        activeDepartmentCategories = otherDepartmentCategories;
+        const otherDepartments = [...new Set(otherDepartmentCategories.map(category => category.department_name))];
+        const referralControls = canInvolveAnotherDepartment && status !== "closed" ? '<section class="dept-detail-section dept-involvement-section"><h3>Cross-department coordination</h3>' +
+            '<button type="button" class="btn dept-involve-trigger" data-involvement-toggle aria-expanded="false">＋ Involve another department</button>' +
+            '<div class="dept-involve-form" data-involvement-form hidden>' +
+            '<p class="dept-muted">Send a request to the other department. Its supervisor will review and assign the work.</p>' +
+            '<label for="secondaryWorkDepartment">Select department</label><select id="secondaryWorkDepartment"><option value="">Choose department</option>' +
+            otherDepartments.map(department => '<option value="' + esc(department) + '">' + esc(department) + '</option>').join("") +
+            '</select><label for="secondaryWorkCategory">Issue type</label><select id="secondaryWorkCategory" disabled><option value="">Choose department first</option></select>' +
+            '<label for="secondaryWorkReason">Reason</label><input id="secondaryWorkReason" maxlength="300" placeholder="e.g. Underground pipeline leakage">' +
+            '<label for="secondaryWorkDescription">Description</label><textarea id="secondaryWorkDescription" maxlength="600" rows="3" placeholder="Explain the related issue and any coordination needed"></textarea>' +
+            '<label for="secondaryWorkPhotos">Supporting photos <span class="dept-muted">(optional, up to 3)</span></label><input id="secondaryWorkPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>' +
+            '<button type="button" class="btn dept-involve-send" data-involvement-create="' + esc(item.ticketId) + '">Send department request</button>' +
+            '<p class="dept-muted" data-involvement-create-message role="status"></p></div></section>' : '';
+        const headControls = isHead && item.isEscalated ? '<section class="dept-detail-section"><h3>Escalated case decision</h3>' +
+            '<label for="headDecision">Decision or instruction</label><input id="headDecision" maxlength="120" placeholder="e.g. Prioritize repair this week">' +
+            '<label for="headDecisionReason">Reason</label><textarea id="headDecisionReason" rows="3" maxlength="1000" placeholder="Record the reason for your decision"></textarea>' +
+            '<button type="button" class="btn rust" data-head-decision="' + esc(item.ticketId) + '">Record department head decision</button><p class="dept-muted" data-head-decision-message role="status"></p></section>' : '';
         const checklistUpdate = canUpdateChecklist ? '<section class="dept-detail-section"><h3>Citizen progress checklist</h3>' +
             '<label for="checklistItem">Update item</label><select id="checklistItem"><option value="acknowledged">Officer acknowledged</option><option value="inspection">Inspection progress</option><option value="delay">Complaint delay reason</option><option value="transfer">Complaint transfer reason</option></select>' +
             '<label for="checklistNote">Update or reason</label><textarea id="checklistNote" rows="3" maxlength="500" placeholder="This update will be visible to the citizen"></textarea>' +
@@ -1643,10 +1793,10 @@ async function dOpen(ticketId) {
             esc(item.ticketId) + '">' + (status === "reopened" ? "Resume work" : "Start work") + '</button>';
         else if (canComplete) action = '<div class="dept-action-stack">' +
             (resolution.length
-                ? '<button type="button" class="btn rust dept-primary-action" data-dashboard-status="resolution_pending_confirmation" data-ticket="' +
-                esc(item.ticketId) + '">Submit for citizen confirmation</button>'
+                ? '<button type="button" class="btn rust dept-primary-action" data-dashboard-status="supervisor_review" data-ticket="' +
+                esc(item.ticketId) + '">Submit for supervisor review</button>'
                 : '<button type="button" class="btn rust dept-primary-action" disabled aria-describedby="evidenceRequired">Upload evidence before requesting confirmation</button><p class="dept-muted" id="evidenceRequired">At least one successfully uploaded resolution photograph is required.</p>') +
-            (hasGps ? '<div class="dept-upload-control"><p class="dept-muted">Capture or choose a resolution photo. The officer GPS fix and its accuracy margin must fit inside 100 m of the reported location at upload.</p>' +
+            (hasGps ? '<div class="dept-upload-control"><p class="dept-muted">Capture or choose a resolution photo. The officer GPS fix and its accuracy margin must fit inside 10 km of the reported location at upload.</p>' +
                 '<button class="btn line" type="button" data-evidence-start="' + esc(item.ticketId) + '">📍 Check location and open camera</button>' +
                 '<button class="btn line" type="button" data-evidence-choose>Use phone camera or choose photo</button>' +
                 '<input type="file" accept="image/*" capture="environment" data-evidence-file hidden>' +
@@ -1656,6 +1806,7 @@ async function dOpen(ticketId) {
                 '<button class="btn grn" type="button" data-evidence-upload hidden>Upload captured photo</button></div>' +
                 '<p id="evidenceStatus" class="dept-upload-feedback" role="status" aria-live="polite"></p></div>' :
                 '<p class="dept-muted">This report has no GPS coordinates, so location-checked resolution evidence cannot be added.</p>') + '</div></div>';
+        else if (status === "supervisor_review") action = '<p class="dept-muted">Completed work is awaiting supervisor review.</p>';
         else if (status === "resolution_pending_confirmation") action = '<p class="dept-muted">This resolution is awaiting citizen confirmation.</p>';
         else if (status === "closed") action = '<p class="dept-muted">This complaint is closed following the citizen workflow.</p>';
         const priorityOptions = Object.keys(PRIORITY_LABELS).map(level => '<option value="' + level + '"' + (level === currentPriority ? ' selected' : '') + '>' + esc(priorityLabel(level)) + '</option>').join("");
@@ -1665,7 +1816,7 @@ async function dOpen(ticketId) {
             '<p class="dept-muted">' + esc(tr("Priority is a recommendation. Department staff can adjust it and record a reason.")) + '</p>' +
             (DASHBOARD_ACTIONABLE.has(status) ? '<div class="priority-edit"><label for="priorityLevel">' + esc(tr("Change priority")) + '</label><select id="priorityLevel" name="priorityLevel">' + priorityOptions +
                 '</select><label for="priorityReasonInput">' + esc(tr("Reason for change")) + '</label><textarea id="priorityReasonInput" name="reason" rows="3" maxlength="500" required placeholder="Explain why this priority should change"></textarea>' +
-                '<button type="button" class="btn line" data-dashboard-priority="' + esc(item.ticketId) + '">' + esc(tr("Update priority")) + '</button></div>' : '') + '</section>';
+                '<button type="button" class="btn line" ' + (isHead ? 'data-head-priority="' : 'data-dashboard-priority="') + esc(item.ticketId) + '">' + esc(tr("Update priority")) + '</button></div>' : '') + '</section>';
         $("#dBody").innerHTML = '<div class="dept-drawer-header"><div><p class="dept-eyebrow">COMPLAINT RECORD</p><h2>' +
             esc(item.ticketId || "Ticket") + '</h2><p class="dept-drawer-title">' + esc(item.title || "Untitled complaint") +
             '</p></div><button type="button" class="btn line dept-drawer-close" data-dashboard-close aria-label="Close complaint details">Close</button></div>' +
@@ -1678,7 +1829,7 @@ async function dOpen(ticketId) {
             '</strong></div><div><span>Reported</span><strong>' + esc(dashDateTime(item.createdAt)) + '</strong></div>' +
             '<div><span>Deadline</span><strong>' + esc(due.date ? dashDateTime(due.date) : "No deadline recorded") +
             '</strong></div><div><span>Location</span><div>' + location + '</div></div></div></section>' +
-            prioritySection + checklistUpdate + notesSection + dashboardMediaSection("Original report photo", photos, "No original report photograph was attached.") +
+            prioritySection + supervisorControls + referralControls + headControls + checklistUpdate + notesSection + dashboardMediaSection("Original report photo", photos, "No original report photograph was attached.") +
             dashboardMediaSection("Resolution evidence", resolution, "No resolution evidence has been uploaded.") +
             '<section class="dept-detail-section"><h3>Deadline and accountability</h3><p class="' +
             (due.overdue ? "dept-deadline overdue" : "dept-deadline") + '">' + esc(due.label) + '</p>' + escalation +
@@ -1703,11 +1854,11 @@ function evidenceGpsCheck(position, complaint) {
     const location = complaint?.location || {};
     if (location.latitude == null || location.longitude == null) throw new Error("This report has no GPS location to compare with.");
     const latitude = position.coords.latitude, longitude = position.coords.longitude, accuracyMeters = position.coords.accuracy;
-    if (![latitude, longitude, accuracyMeters].every(Number.isFinite) || accuracyMeters < 0 || accuracyMeters > 100) {
-        throw new Error("GPS accuracy must be 100 meters or better. Move outdoors and try again.");
+    if (![latitude, longitude, accuracyMeters].every(Number.isFinite) || accuracyMeters < 0 || accuracyMeters > RESOLUTION_EVIDENCE_RADIUS_METERS) {
+        throw new Error("GPS accuracy must be within the 10 km testing radius. Move outdoors and try again.");
     }
     const distance = distanceMeters({ latitude: Number(location.latitude), longitude: Number(location.longitude) }, { latitude, longitude });
-    if (distance + accuracyMeters > 100) throw new Error("You are outside the allowed 100 m area. Move closer to the reported location and retry.");
+    if (distance + accuracyMeters > RESOLUTION_EVIDENCE_RADIUS_METERS) throw new Error("You are outside the allowed 10 km testing radius. Move closer to the reported location and retry.");
     return { latitude, longitude, accuracyMeters, distanceMeters: distance };
 }
 function readFreshGpsPosition() {
@@ -1763,7 +1914,7 @@ async function captureDepartmentEvidence(button) {
         const preview = $("#evidencePhotoPreview"); preview.src = previewUrl; preview.hidden = false;
         $("#dBody [data-evidence-retake]").hidden = false;
         $("#dBody [data-evidence-upload]").hidden = false;
-        if (status) status.textContent = `Live photo captured ${gps.distanceMeters.toFixed(1)} m from the report pin (GPS accuracy ±${gps.accuracyMeters.toFixed(0)} m). Within the 100 m limit.`;
+        if (status) status.textContent = `Live photo captured ${gps.distanceMeters.toFixed(1)} m from the report pin (GPS accuracy ±${gps.accuracyMeters.toFixed(0)} m). Within the 10 km limit.`;
     } catch (error) {
         if (status) status.textContent = error.message || "The live photo could not be captured.";
     } finally { button.disabled = false; }
@@ -1783,7 +1934,7 @@ async function selectDepartmentEvidencePhoto(input) {
         const preview = $("#evidencePhotoPreview"); preview.src = previewUrl; preview.hidden = false;
         $("#dBody [data-evidence-retake]").hidden = false;
         $("#dBody [data-evidence-upload]").hidden = false;
-        if (status) status.textContent = `Photo ready. Current location is ${gps.distanceMeters.toFixed(1)} m from the report pin (GPS accuracy ±${gps.accuracyMeters.toFixed(0)} m), within the 100 m limit.`;
+        if (status) status.textContent = `Photo ready. Current location is ${gps.distanceMeters.toFixed(1)} m from the report pin (GPS accuracy ±${gps.accuracyMeters.toFixed(0)} m), within the 10 km limit.`;
     } catch (error) {
         if (status) status.textContent = error.message || "The photo or location could not be verified.";
     }
@@ -1857,7 +2008,45 @@ async function changePriority(ticketId, button) {
         button.disabled = false;
     }
 }
+async function changeHeadPriority(ticketId, button) {
+    const select = $("#priorityLevel"), reasonField = $("#priorityReasonInput");
+    if (!select || !reasonField || !reasonField.reportValidity()) return;
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/officer/complaints/" + encodeURIComponent(ticketId) + "/head-priority", {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ priorityLevel: select.value, reason: reasonField.value.trim() })
+        });
+        const payload = await dashboardJson(response, "Priority could not be updated.");
+        toast("Priority updated"); await loadOfficerDashboard(); await dOpen(ticketId);
+    } catch (error) { toast(error.message); button.disabled = false; }
+}
 $("#queueRefresh").onclick = () => loadOfficerDashboard();
+$("#linkedWorkRefresh").onclick = () => loadLinkedWork();
+$("#linkedWorkList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-involvement-action]");
+    if (!button) return;
+    const action = button.dataset.involvementAction, id = button.dataset.involvementId;
+    let note = "", officerId;
+    if (["decline", "return", "submit", "progress", "delay"].includes(action)) {
+        const promptText = action === "submit" ? "Summarize the completed work for review:" : action === "progress" ? "Describe the inspection progress:" : action === "delay" ? "Record the delay reason:" : "Enter a reason:";
+        note = prompt(promptText)?.trim() || "";
+        if (!note) return;
+    }
+    if (action === "assign") {
+        officerId = $("[data-involvement-officer=\"" + id + "\"]")?.value;
+        if (!officerId) { toast("Choose an officer first."); return; }
+    }
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/officer/involvements/" + encodeURIComponent(id), {
+            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, note, officerId })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error?.message || "Linked work could not be updated.");
+        await loadLinkedWork(); await loadOfficerDashboard();
+    } catch (error) { toast(error.message); button.disabled = false; }
+});
 // Keep the department queue fresh while it is open without polling hidden tabs.
 window.setInterval(() => {
     if (view === "dash" && document.visibilityState === "visible" && !dashboardPending) void loadOfficerDashboard();
@@ -1881,6 +2070,8 @@ $("#queue").addEventListener("click", event => {
         $("#queueSearch").value = "";
         dashboardFilter = "all";
         $("#queueFilter").value = "all";
+        dashboardWardFilter = "all";
+        $("#wardQueueFilter").value = "all";
         renderDashboardKpis();
         renderDashboardQueue();
         $("#queueSearch").focus();
@@ -1889,8 +2080,111 @@ $("#queue").addEventListener("click", event => {
     const button = event.target.closest("[data-dashboard-open]");
     if (button) dOpen(button.dataset.dashboardOpen);
 });
+$("#wardQueueFilter").addEventListener("change", event => {
+    dashboardWardFilter = event.currentTarget.value;
+    renderDashboardQueue();
+});
+$("#headWardSummary").addEventListener("click", event => {
+    const ward = event.target.closest("[data-head-ward]")?.dataset.headWard;
+    if (!ward) return;
+    dashboardWardFilter = ward;
+    $("#wardQueueFilter").value = ward;
+    renderDashboardQueue();
+    $("#queueTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 $("#dBody").addEventListener("click", event => {
     if (event.target.closest("[data-dashboard-close]")) return dClose();
+    const involvementToggle = event.target.closest("[data-involvement-toggle]");
+    if (involvementToggle) {
+        const form = $("[data-involvement-form]");
+        if (!form) return;
+        form.hidden = !form.hidden;
+        involvementToggle.setAttribute("aria-expanded", String(!form.hidden));
+        return;
+    }
+    const referralButton = event.target.closest("[data-involvement-create]");
+    if (referralButton) {
+        const category = $("#secondaryWorkCategory")?.value || "";
+        const reason = $("#secondaryWorkReason")?.value.trim() || "";
+        const description = $("#secondaryWorkDescription")?.value.trim() || "";
+        const supportingPhotos = Array.from($("#secondaryWorkPhotos")?.files || []);
+        const message = $("[data-involvement-create-message]");
+        if (!category || reason.length < 3 || !description) { if (message) message.textContent = "Select a department and issue type, then enter a reason and description."; return; }
+        if (supportingPhotos.length > 3 || supportingPhotos.some(photo => photo.size > 5 * 1024 * 1024)) {
+            if (message) message.textContent = "Choose up to 3 photos, each no larger than 5 MB.";
+            return;
+        }
+        referralButton.disabled = true;
+        fetch("/api/officer/complaints/" + encodeURIComponent(referralButton.dataset.involvementCreate) + "/involvements", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ category, reason, description })
+        }).then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error?.message || "Department referral could not be created.");
+            let photoError = "";
+            for (const photo of supportingPhotos) {
+                const form = new FormData(); form.append("file", photo, photo.name);
+                const photoResponse = await fetch("/api/officer/involvements/" + encodeURIComponent(payload.id) + "/evidence", { method: "POST", body: form });
+                const photoPayload = await photoResponse.json().catch(() => ({}));
+                if (!photoResponse.ok) { photoError = photoPayload.error?.message || "A supporting photo could not be uploaded."; break; }
+            }
+            toast(photoError ? "Request sent, but a photo could not be attached: " + photoError : "Request sent to " + payload.department);
+            await loadLinkedWork(); await loadOfficerDashboard(); await dOpen(referralButton.dataset.involvementCreate);
+        }).catch(error => { const current = $("[data-involvement-create-message]"); if (current) current.textContent = error.message; referralButton.disabled = false; });
+        return;
+    }
+    const assignmentButton = event.target.closest("[data-supervisor-assign]");
+    const reviewButton = event.target.closest("[data-supervisor-review]");
+    const escalationButton = event.target.closest("[data-supervisor-escalate]");
+    const headDecisionButton = event.target.closest("[data-head-decision]");
+    const headPriorityButton = event.target.closest("[data-head-priority]");
+    if (headDecisionButton) {
+        const decision = $("#headDecision")?.value.trim() || "", reason = $("#headDecisionReason")?.value.trim() || "";
+        if (!decision || !reason) { $("[data-head-decision-message]").textContent = "Enter both the decision and its reason."; return; }
+        headDecisionButton.disabled = true;
+        fetch("/api/officer/complaints/" + encodeURIComponent(headDecisionButton.dataset.headDecision) + "/head-decision", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, reason })
+        }).then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error?.message || "The decision could not be saved.");
+            toast("Department head decision recorded"); await loadOfficerDashboard(); await dOpen(headDecisionButton.dataset.headDecision);
+        }).catch(error => { const message = $("[data-head-decision-message]"); if (message) message.textContent = error.message; headDecisionButton.disabled = false; });
+        return;
+    }
+    if (headPriorityButton) { changeHeadPriority(headPriorityButton.dataset.headPriority, headPriorityButton); return; }
+    const supervisorButton = assignmentButton || reviewButton || escalationButton;
+    if (supervisorButton) {
+        const ticketId = supervisorButton.dataset.supervisorAssign || supervisorButton.dataset.ticket || supervisorButton.dataset.supervisorEscalate;
+        let path, body, messageSelector;
+        if (assignmentButton) {
+            const officerId = $("#assignOfficer")?.value;
+            if (!officerId) { $("[data-supervisor-message]").textContent = "Choose an officer first."; return; }
+            path = "/assignment"; body = { officerId }; messageSelector = "[data-supervisor-message]";
+        } else if (reviewButton) {
+            const reason = $("#supervisorReviewReason")?.value.trim() || "";
+            if (reviewButton.dataset.supervisorReview === "return" && !reason) { $("[data-review-message]").textContent = "Enter a reason before returning the work."; return; }
+            path = "/review"; body = { decision: reviewButton.dataset.supervisorReview, reason }; messageSelector = "[data-review-message]";
+        } else {
+            const reason = $("#supervisorEscalationReason")?.value.trim() || "";
+            if (!reason) { $("[data-escalation-message]").textContent = "Enter an escalation reason."; return; }
+            path = "/escalate"; body = { reason }; messageSelector = "[data-escalation-message]";
+        }
+        supervisorButton.disabled = true;
+        const method = escalationButton ? "POST" : "PATCH";
+        fetch("/api/officer/complaints/" + encodeURIComponent(ticketId) + path, {
+            method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        }).then(async response => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error?.message || "The supervisor action could not be saved.");
+            toast(assignmentButton ? "Officer assignment saved" : reviewButton ? "Review decision saved" : "Complaint escalated to the department head");
+            await loadOfficerDashboard();
+            await dOpen(ticketId);
+        }).catch(error => {
+            const message = $(messageSelector);
+            if (message) message.textContent = error.message;
+            supervisorButton.disabled = false;
+        });
+        return;
+    }
     const noteButton = event.target.closest("[data-note-submit]");
     if (noteButton) {
         const field = $("#officerInternalNote"), message = $("[data-note-message]"), note = field?.value.trim();
@@ -1940,6 +2234,14 @@ $("#dBody").addEventListener("click", event => {
     if (priorityButton) changePriority(priorityButton.dataset.dashboardPriority, priorityButton);
 });
 $("#dBody").addEventListener("change", event => {
+    if (event.target.id === "secondaryWorkDepartment") {
+        const selectedDepartment = event.target.value;
+        const categorySelect = $("#secondaryWorkCategory");
+        const options = (activeDepartmentCategories || []).filter(category => category.department_name === selectedDepartment);
+        categorySelect.innerHTML = '<option value="">Choose issue type</option>' + options.map(category =>
+            '<option value="' + esc(category.slug) + '">' + esc(category.label) + '</option>').join("");
+        categorySelect.disabled = !options.length;
+    }
     const input = event.target.closest("[data-evidence-file]");
     if (input) selectDepartmentEvidencePhoto(input);
 });

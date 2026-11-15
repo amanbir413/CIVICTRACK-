@@ -73,6 +73,7 @@ async function findComplaint(db, ticketId) {
                 c.latitude, c.longitude, c.map_x, c.map_y, c.user_id, c.closed_at,
                 (c.status <> 'closed' AND c.due_at < CURRENT_TIMESTAMP) AS is_overdue,
                 EXISTS (SELECT 1 FROM complaint_events escal WHERE escal.complaint_id=c.id AND escal.event_type='escalated') AS is_escalated,
+                EXISTS (SELECT 1 FROM complaint_media report_media WHERE report_media.complaint_id=c.id AND report_media.media_kind='report') AS has_report_photo,
                 cat.slug AS category_slug, cat.label AS category_label,
                 d.id AS department_id, d.slug AS department_slug, d.name AS department_name
          FROM complaints c
@@ -91,6 +92,20 @@ async function findComplaint(db, ticketId) {
          ORDER BY created_at ASC, id ASC`,
         [row.id]
     );
+    const involvementResult = await db.query(`SELECT i.id,i.status,i.reason,i.due_at,i.created_at,i.updated_at,
+            d.slug AS department_slug,d.name AS department_name,cat.slug AS category_slug,cat.label AS category_label
+        FROM complaint_department_involvements i
+        JOIN departments d ON d.id=i.department_id JOIN issue_categories cat ON cat.id=i.category_id
+        WHERE i.complaint_id=$1 ORDER BY i.created_at,i.id`, [row.id]);
+    const involvements = [];
+    for (const involvement of involvementResult.rows) {
+        const events = await db.query(`SELECT event_type,note,created_at FROM complaint_department_involvement_events
+            WHERE involvement_id=$1 ORDER BY created_at,id`, [involvement.id]);
+        involvements.push({ id: String(involvement.id), department: { slug: involvement.department_slug, name: involvement.department_name },
+            category: { slug: involvement.category_slug, label: involvement.category_label }, status: involvement.status,
+            reason: involvement.reason, dueAt: involvement.due_at, createdAt: involvement.created_at, updatedAt: involvement.updated_at,
+            events: events.rows.map(event => ({ eventType: event.event_type, note: event.note, createdAt: event.created_at })) });
+    }
 
     return {
         id: String(row.id),
@@ -114,6 +129,8 @@ async function findComplaint(db, ticketId) {
         isOverdue: row.is_overdue,
         isEscalated: row.is_escalated,
         isDemo: row.is_demo,
+        reportPhotoUrl: row.has_report_photo ? "/api/complaints/map/" + encodeURIComponent(row.ticket_id) + "/photo" : null,
+        departmentInvolvements: involvements,
         location: {
             latitude: row.latitude === null ? null : Number(row.latitude),
             longitude: row.longitude === null ? null : Number(row.longitude),
@@ -142,6 +159,11 @@ function publicComplaint(complaint) {
         isOverdue: complaint.isOverdue,
         isEscalated: complaint.isEscalated,
         isDemo: complaint.isDemo,
+        reportPhotoUrl: complaint.reportPhotoUrl,
+        departmentInvolvements: (complaint.departmentInvolvements || []).map(item => ({
+            id: item.id, department: item.department, category: item.category, status: item.status,
+            reason: item.reason, dueAt: item.dueAt, updatedAt: item.updatedAt, events: item.events
+        })),
         events: complaint.events.map(event => ({
             eventType: event.eventType,
             previousStatus: event.previousStatus,
@@ -420,7 +442,7 @@ function createComplaintRouter(pool, authenticate, optionalAuthenticate = (_req,
 
         let client;
         try {
-            const { title, description, category, location } = normalized.value;
+            const { title, description, category, additionalCategories, location } = normalized.value;
             const categoryResult = await pool.query(
                 `SELECT cat.id, cat.department_id, cat.sla_hours, cat.label, d.slug AS department_slug
                  FROM issue_categories cat JOIN departments d ON d.id=cat.department_id
@@ -432,11 +454,23 @@ function createComplaintRouter(pool, authenticate, optionalAuthenticate = (_req,
             }
 
             const mapping = categoryResult.rows[0];
-            const textReview = await reviewReportContent({ title, description, category: mapping.label });
+            const additionalMappings = additionalCategories.length ? await pool.query(
+                `SELECT cat.id,cat.department_id,cat.sla_hours,cat.label,d.slug AS department_slug,d.name AS department_name
+                 FROM issue_categories cat JOIN departments d ON d.id=cat.department_id
+                 WHERE cat.slug=ANY($1::text[]) AND cat.active=TRUE`, [additionalCategories]
+            ) : { rows: [] };
+            if (additionalMappings.rows.length !== additionalCategories.length) throw apiError(400, "INVALID_CATEGORY", "One of the additional issue types is unavailable.");
+            const additionalByDepartment = new Map();
+            for (const item of additionalMappings.rows) {
+                if (String(item.department_id) === String(mapping.department_id)) continue;
+                if (!additionalByDepartment.has(String(item.department_id))) additionalByDepartment.set(String(item.department_id), item);
+            }
+            const reviewCategory = [mapping.label, ...[...additionalByDepartment.values()].map(item => item.label)].join(" + ");
+            const textReview = await reviewReportContent({ title, description, category: reviewCategory });
             if (!textReview.available) throw apiError(503, "CONTENT_REVIEW_UNAVAILABLE", "Report review is temporarily unavailable. Please try again shortly.");
             if (!textReview.relevant) throw apiError(422, "REPORT_NOT_RELEVANT", textReview.reason || "The report text does not appear relevant to the selected civic issue.");
             const language = ["en", "hi", "pa"].includes(req.body?.language) ? req.body.language : "en";
-            const priority = await assessPriority({ title, description, category: mapping.label, language });
+            const priority = await assessPriority({ title, description, category: reviewCategory, language });
             client = await pool.connect();
             await client.query("BEGIN");
             const assignedOfficerId = await wardOfficerId(client, location.latitude, location.longitude, mapping.department_slug);
@@ -469,6 +503,16 @@ function createComplaintRouter(pool, authenticate, optionalAuthenticate = (_req,
                 [inserted.rows[0].id, `Priority recommendation (${priority.source}): ${priority.level}. ${priority.reason}`]
             );
 
+            for (const secondary of additionalByDepartment.values()) {
+                const reason = `Citizen selected ${secondary.label} as an additional issue type at this location.`;
+                const involvement = await client.query(`INSERT INTO complaint_department_involvements
+                    (complaint_id,department_id,category_id,status,reason,due_at)
+                    VALUES ($1,$2,$3,'requested',$4,CURRENT_TIMESTAMP + ($5 * INTERVAL '1 hour')) RETURNING id`,
+                    [inserted.rows[0].id, secondary.department_id, secondary.id, reason, secondary.sla_hours]);
+                await client.query(`INSERT INTO complaint_department_involvement_events (involvement_id,actor_user_id,event_type,note)
+                    VALUES ($1,$2,'requested',$3)`, [involvement.rows[0].id, req.user.sub, `Department involvement requested for ${secondary.department_name}.`]);
+            }
+
             const complaint = await findComplaint(client, ticketId);
             await client.query("COMMIT");
             return res.status(201).json({ complaint: withoutOwner(complaint) });
@@ -499,6 +543,11 @@ function createComplaintRouter(pool, authenticate, optionalAuthenticate = (_req,
             const current = found.rows[0];
             if (String(current.user_id) !== req.user.sub) throw apiError(403, "FORBIDDEN", "Only the citizen who submitted this complaint may respond.");
             if (current.status !== "resolution_pending_confirmation") throw apiError(409, "INVALID_TRANSITION", "This complaint is not awaiting citizen confirmation.");
+            if (decision === "confirm") {
+                const unfinished = await client.query(`SELECT 1 FROM complaint_department_involvements
+                    WHERE complaint_id=$1 AND status NOT IN ('closed','declined') LIMIT 1`, [current.id]);
+                if (unfinished.rowCount) throw apiError(409, "DEPARTMENT_WORK_REMAINS", "The overall report can be confirmed after all additional departments finish their work.");
+            }
             const nextStatus = decision === "confirm" ? "closed" : "reopened";
             const note = typeof req.body.note === "string" ? req.body.note.trim().slice(0, 1000) : "";
             await client.query("UPDATE complaints SET status=$1, closed_at=CASE WHEN $1='closed' THEN CURRENT_TIMESTAMP ELSE NULL END, updated_at=CURRENT_TIMESTAMP WHERE id=$2", [nextStatus, current.id]);

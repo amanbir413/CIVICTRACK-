@@ -61,14 +61,14 @@ function createApp(database = pool, secret = jwtSecret, options = {}) {
     app.get("/api/evidence/:mediaId", authenticate, async (req, res, next) => {
         try {
             if (!/^\d+$/.test(req.params.mediaId)) return res.status(400).json({ error: { code: "INVALID_MEDIA_ID", message: "Invalid evidence ID." } });
-            const result = await database.query(`SELECT m.object_key,m.mime_type,c.user_id,c.department_id
+            const result = await database.query(`SELECT m.object_key,m.mime_type,m.media_data,c.user_id,c.department_id
                 FROM complaint_media m JOIN complaints c ON c.id=m.complaint_id WHERE m.id=$1`, [req.params.mediaId]);
             if (!result.rowCount) return res.status(404).json({ error: { code: "EVIDENCE_NOT_FOUND", message: "Evidence was not found." } });
             const media = result.rows[0];
             const allowed = req.user.role === "administrator" || (req.user.role === "citizen" && String(media.user_id) === req.user.sub)
                 || (["officer", "supervisor", "department_head"].includes(req.user.role) && String(media.department_id) === req.user.departmentId);
             if (!allowed) return res.status(403).json({ error: { code: "FORBIDDEN", message: "You cannot access this evidence." } });
-            const buffer = await storage.get(media.object_key);
+            const buffer = Buffer.isBuffer(media.media_data) ? media.media_data : await storage.get(media.object_key);
             res.set({ "Content-Type": media.mime_type, "Content-Length": String(buffer.length), "Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
             return res.send(buffer);
         } catch (error) { return next(error); }

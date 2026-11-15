@@ -51,7 +51,8 @@
             <p id="welcomeLocationStatus" class="mut" role="status" aria-live="polite"></p>
         </div>
     </dialog>
-    <dialog id="caseDocumentOptionsDialog" class="case-document-options-dialog" aria-labelledby="caseDocumentOptionsTitle">
+    <dialog id="caseDocumentOptionsDialog" class="case-document-options-dialog"
+        aria-labelledby="caseDocumentOptionsTitle">
         <div class="case-document-options-shell">
             <div class="row" style="justify-content:space-between;align-items:start">
                 <div>
@@ -60,12 +61,63 @@
                 </div>
                 <button class="btn line" type="button" id="caseDocumentOptionsClose" aria-label="Close">×</button>
             </div>
-            <p class="mut">Review the report timeline and choose whether to include sensitive location or photo details. The next page can be printed or saved as PDF. This is not an official legal filing or legal advice.</p>
-            <label class="case-document-option"><input id="caseDocumentIncludeLocation" type="checkbox"> Include exact GPS coordinates</label>
-            <label class="case-document-option"><input id="caseDocumentIncludeEvidence" type="checkbox"> Include report and resolution photos</label>
+            <p class="mut">Review the report timeline and choose whether to include sensitive location or photo details.
+                The next page can be printed or saved as PDF. This is not an official legal filing or legal advice.</p>
+            <label class="case-document-option"><input id="caseDocumentIncludeLocation" type="checkbox"> Include exact
+                GPS coordinates</label>
+            <label class="case-document-option"><input id="caseDocumentIncludeEvidence" type="checkbox"> Include report
+                and resolution photos</label>
             <div class="row">
                 <button class="btn line" type="button" id="caseDocumentOptionsCancel">Cancel</button>
                 <button class="btn rust" type="button" id="caseDocumentOptionsPrepare">Review case record</button>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="accountabilityVideoDialog" class="accountability-dialog" aria-labelledby="avDialogTitle">
+        <div class="av-shell">
+            <div class="av-heading">
+                <div>
+                    <p class="eyebrow">PUBLIC ACCOUNTABILITY</p>
+                    <h2 id="avDialogTitle">Accountability Video</h2>
+                </div>
+                <button class="btn line" type="button" id="avClose" aria-label="Close">&times;</button>
+            </div>
+            <div id="avComplaintMeta" class="av-complaint-meta"></div>
+            <canvas id="avCanvas" class="av-render-canvas" width="720" height="1280" aria-hidden="true"></canvas>
+            <div class="av-preview-wrap">
+                <video id="avVideoPreview" controls playsinline hidden></video>
+                <div id="avVideoPlaceholder" class="av-placeholder">
+                    <span>&#127916;</span>
+                    <p>Your accountability video will appear here</p>
+                </div>
+            </div>
+            <p id="avStatus" class="mut av-status" role="status" aria-live="polite"></p>
+            <div class="av-actions-row" id="avGenerateRow">
+                <button class="btn rust" id="avGenerate" type="button">&#9654; Generate Accountability Video</button>
+            </div>
+            <div id="avPreviewActions" class="av-actions-row" hidden>
+                <button class="btn line" id="avDownload" type="button">&#8595; Download Video</button>
+                <button class="btn line" id="avRegenerate" type="button">&#8635; Regenerate</button>
+                <button class="btn grn" id="avApprove" type="button">&#10003; Approve &amp; Share</button>
+            </div>
+            <div id="avShareSection" class="av-share-section" hidden>
+                <h3>Caption &amp; Sharing</h3>
+                <label for="avCaption" class="av-caption-label">Edit social media caption</label>
+                <textarea id="avCaption" class="av-caption-editor" rows="6" maxlength="2000"></textarea>
+                <button class="btn line" id="avCopyCaption" type="button">&#128203; Copy caption</button>
+                <div class="av-social-row">
+                    <button class="btn rust" id="avShareNative" type="button">&#8679; Share via device</button>
+                    <a class="btn line" id="avShareWhatsApp" href="#" target="_blank"
+                        rel="noopener noreferrer">WhatsApp</a>
+                    <a class="btn line" id="avShareX" href="#" target="_blank" rel="noopener noreferrer">X &#x2F;
+                        Twitter</a>
+                    <a class="btn line" id="avShareFacebook" href="#" target="_blank"
+                        rel="noopener noreferrer">Facebook</a>
+                    <a class="btn line" id="avShareInstagram" href="https://www.instagram.com/" target="_blank"
+                        rel="noopener noreferrer">Instagram</a>
+                </div>
+                <p class="mut av-share-note">Review the video and caption before sharing. Download the video and attach
+                    it in Instagram or WhatsApp. X and Facebook links include the public ticket page.</p>
             </div>
         </div>
     </dialog>
@@ -410,7 +462,6 @@
                 <div id="s1">
                     <div class="grid" id="catPick"></div>
                     <p class="mut" id="sugg"></p>
-                    <p class="mut" id="formError" role="alert"></p>
                 </div>
                 <div id="s2" hidden>
                     <div class="capture-panel" id="drop">
@@ -420,13 +471,9 @@
                             <button class="btn line" type="button" id="cameraStart">📍 Allow location &amp; open
                                 camera</button>
                             <button class="btn rust" type="button" id="capturePhoto" hidden>Take photo</button>
-                            <button class="btn line" type="button" id="choosePhoto">Use phone camera or choose
-                                photo</button>
-                            <input id="reportPhotoFile" type="file" accept="image/*" capture="environment" hidden>
                         </div>
                         <p class="mut" id="photoNotice" role="status" aria-live="polite">A report photo and issue
-                            location
-                            are required. Use the camera or choose an image; photos are attached privately.</p>
+                            location are required. Take a photo with your camera; photos are attached privately.</p>
                     </div>
                     <input id="title" maxlength="120" placeholder="Short issue title (optional)"
                         style="margin-top:12px">
@@ -444,7 +491,7 @@
                     <p id="voiceStatus" class="mut" role="status" aria-live="polite" hidden></p>
                 </div>
                 <div id="s3" hidden>
-                    <p class="mut">The map centers on your GPS position. Check or adjust the issue pin inside the 50 m
+                    <p class="mut">The map centers on your GPS position. Check or adjust the issue pin inside the 10 km
                         orange circle; pins outside it are not allowed.</p>
                     <div id="pickMap" class="leaflet-map picker-map" role="application"
                         aria-label="Select complaint location on map"></div>
@@ -458,6 +505,7 @@
                     <p class="mut" id="locationStatus" aria-live="polite">No location selected.</p>
                     <div id="dupBox"></div>
                 </div>
+                <p class="mut" id="formError" role="alert" aria-live="assertive"></p>
                 <div id="s4" hidden style="text-align:center"><svg class="tick" width="84" height="84"
                         viewBox="0 0 80 80">
                         <circle cx="40" cy="40" r="36" fill="#10B981" />
@@ -525,22 +573,30 @@
         <!-- WARD -->
         <section class="view" id="v-ward">
             <h2 style="margin-top:0">Ludhiana ward accountability</h2>
-            <p class="mut">Four approximate zones are mapped from the city boundary. Each score uses saved reports awaiting department work; overdue or escalated open reports lower it. Citizen ratings are not used.</p>
+            <p class="mut">Four approximate zones are mapped from the city boundary. Each score uses saved reports
+                awaiting department work; overdue or escalated open reports lower it. Citizen ratings are not used.</p>
             <div class="ward-summary-grid" id="wards" aria-live="polite">
                 <div class="card ward-summary-card" role="status">Loading ward accountability…</div>
             </div>
             <div class="two ward-map-layout">
                 <div class="card">
-                    <div id="wardMap" class="leaflet-map main-map" role="application" aria-label="Map of four Ludhiana ward regions with public report pins"></div>
+                    <div id="wardMap" class="leaflet-map main-map" role="application"
+                        aria-label="Map of four Ludhiana ward regions with public report pins"></div>
                     <p class="mut" id="wardMapMessage" aria-live="polite">Loading Ludhiana map and reports…</p>
                 </div>
                 <aside class="card ward-map-legend">
                     <h3>Ward areas</h3>
-                    <p class="ward-legend-item"><span class="ward-legend-swatch north-west" aria-hidden="true"></span><b>North-West Ward</b></p>
-                    <p class="ward-legend-item"><span class="ward-legend-swatch north-east" aria-hidden="true"></span><b>North-East Ward</b></p>
-                    <p class="ward-legend-item"><span class="ward-legend-swatch south-west" aria-hidden="true"></span><b>South-West Ward</b></p>
-                    <p class="ward-legend-item"><span class="ward-legend-swatch south-east" aria-hidden="true"></span><b>South-East Ward</b></p>
-                    <p class="mut">The colored regions are approximate quadrants, not official municipal ward boundaries. Pins mark public reports inside the mapped city area; pin colors show report status.</p>
+                    <p class="ward-legend-item"><span class="ward-legend-swatch north-west"
+                            aria-hidden="true"></span><b>North-West Ward</b></p>
+                    <p class="ward-legend-item"><span class="ward-legend-swatch north-east"
+                            aria-hidden="true"></span><b>North-East Ward</b></p>
+                    <p class="ward-legend-item"><span class="ward-legend-swatch south-west"
+                            aria-hidden="true"></span><b>South-West Ward</b></p>
+                    <p class="ward-legend-item"><span class="ward-legend-swatch south-east"
+                            aria-hidden="true"></span><b>South-East Ward</b></p>
+                    <p class="mut">The colored regions are approximate quadrants, not official municipal ward
+                        boundaries. Pins mark public reports inside the mapped city area; pin colors show report status.
+                    </p>
                 </aside>
             </div>
         </section>
@@ -600,6 +656,24 @@
             </header>
             <p class="dept-dashboard-feedback" id="dashboardFeedback" role="status" aria-live="polite" hidden></p>
             <div class="dept-kpi-grid" id="kpi" aria-label="Complaint summary"></div>
+            <section id="headOverviewPanel" class="card head-overview" hidden aria-labelledby="headOverviewTitle">
+                <h2 id="headOverviewTitle">Department and ward overview</h2>
+                <div id="headWardSummary" class="head-ward-summary" aria-live="polite"></div>
+                <h3>Officer workload</h3>
+                <div id="headWorkload" class="head-workload" aria-live="polite"></div>
+            </section>
+            <section id="linkedWorkPanel" class="dept-queue-section linked-work-panel"
+                aria-labelledby="linkedWorkTitle">
+                <div class="dept-queue-heading">
+                    <div>
+                        <p class="dept-eyebrow">CROSS-DEPARTMENT COORDINATION</p>
+                        <h2 id="linkedWorkTitle">Linked department work</h2>
+                        <p id="linkedWorkCount" class="dept-queue-count">Loading linked work…</p>
+                    </div>
+                    <button class="btn line" id="linkedWorkRefresh" type="button">Refresh</button>
+                </div>
+                <div id="linkedWorkList" class="linked-work-list" aria-live="polite"></div>
+            </section>
 
             <section class="dept-queue-section" aria-labelledby="queueTitle">
                 <div class="dept-queue-heading">
@@ -625,10 +699,22 @@
                                 <option value="due_soon">Due soon</option>
                                 <option value="assigned">Assigned</option>
                                 <option value="in_progress">In progress</option>
+                                <option value="supervisor_review">Awaiting supervisor review</option>
                                 <option value="reopened">Reopened</option>
                                 <option value="resolution_pending_confirmation">Awaiting citizen</option>
                                 <option value="escalated">Escalated</option>
                                 <option value="closed">Closed</option>
+                            </select>
+                        </label>
+                        <label class="dept-control" id="wardQueueFilterWrap" hidden>
+                            <span>Filter by ward</span>
+                            <select id="wardQueueFilter">
+                                <option value="all">All department wards</option>
+                                <option value="north_west">North-West Ward</option>
+                                <option value="north_east">North-East Ward</option>
+                                <option value="south_west">South-West Ward</option>
+                                <option value="south_east">South-East Ward</option>
+                                <option value="unknown">Ward not available</option>
                             </select>
                         </label>
                     </div>
